@@ -6,6 +6,12 @@ import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.ClipboardManager
 import android.content.Context
+import android.database.ContentObserver
+import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.provider.Settings
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -15,6 +21,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.app.NotificationManager
 import android.media.AudioRecordingConfiguration
 import android.os.Handler
 import android.os.Looper
@@ -50,7 +57,11 @@ class IslandMonitors(private val ctx: Context) {
     private var micActive = false
     private var sensorListener: SensorEventListener? = null
     private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
+    private var volumeObserver: ContentObserver? = null
+    private var lastMusicVolume: Pair<Int, Int>? = null
     private var receiverOn = false
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastNetworkLabel: String? = null
     private var lastHeat = 0L
     private var lastRain = 0L
     private var lastAnnounce = 0L
@@ -60,10 +71,12 @@ class IslandMonitors(private val ctx: Context) {
         started = true
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         registerReceivers()
+        registerNetworkMonitor()
         registerTelephony()
         registerCameraMic()
         registerSteps()
         registerClipboard()
+        registerVolumeObserver()
         scope.launch {
             IslandBus.media.collect { m ->
                 if (m?.playing == true && Cfg.value.modVisualizer) VisualizerEngine.start(ctx) else VisualizerEngine.stop()
@@ -86,6 +99,12 @@ class IslandMonitors(private val ctx: Context) {
         } catch (_: Exception) {
         }
         receiverOn = false
+        try {
+            networkCallback?.let { ctx.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
+        } catch (_: Exception) {
+        }
+        networkCallback = null
+        lastNetworkLabel = null
         try {
             telCb?.let { ctx.getSystemService(TelephonyManager::class.java).unregisterTelephonyCallback(it) }
         } catch (_: Exception) {
@@ -111,6 +130,13 @@ class IslandMonitors(private val ctx: Context) {
         } catch (_: Exception) {
         }
         clipListener = null
+        try {
+            handler.removeCallbacks(volumeUpdate)
+            volumeObserver?.let { ctx.contentResolver.unregisterContentObserver(it) }
+        } catch (_: Exception) {
+        }
+        volumeObserver = null
+        lastMusicVolume = null
         VisualizerEngine.stop()
         scope.cancel()
     }
@@ -164,6 +190,14 @@ class IslandMonitors(private val ctx: Context) {
                         TransientData("bt", if (audio) "AUDIO" else "BT", name, if (on) { if (s.language == "en") "Connected" else "متصل" } else { if (s.language == "en") "Disconnected" else "انفصل" })
                     )
                 }
+                NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> if (s.modRinger) {
+                    val nm = ctx.getSystemService(NotificationManager::class.java)
+                    val enabled = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+                    IslandBus.postTransient(
+                        TransientData("dnd", "DND", if (s.language == "en") { if (enabled) "Do Not Disturb on" else "Do Not Disturb off" } else { if (enabled) "عدم الإزعاج مفعّل" else "عدم الإزعاج متوقف" }),
+                        2500
+                    )
+                }
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> if (s.modRinger) {
                     val m = i.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
                     val (e, t) = when (m) {
@@ -186,6 +220,7 @@ class IslandMonitors(private val ctx: Context) {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
         }
         try {
             ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED)
@@ -194,7 +229,95 @@ class IslandMonitors(private val ctx: Context) {
         }
     }
 
+    // ---------------- مستوى صوت الوسائط ----------------
+
+    private fun publishMusicVolume() {
+        if (!Cfg.value.modVolumeHud) return
+        try {
+            val audio = ctx.getSystemService(AudioManager::class.java)
+            val level = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val current = level to max
+            val previous = lastMusicVolume
+            lastMusicVolume = current
+            // Use the first read only as a baseline; do not show a volume HUD
+            // merely because the accessibility service has just connected.
+            if (previous != null && current != previous) {
+                IslandBus.postVolume(VolumeData(AudioManager.STREAM_MUSIC, level, max, SystemClock.elapsedRealtime()))
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun registerVolumeObserver() {
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                handler.removeCallbacks(volumeUpdate)
+                handler.postDelayed(volumeUpdate, 70L)
+            }
+
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                onChange(selfChange)
+            }
+        }
+        volumeObserver = observer
+        try {
+            ctx.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer)
+            publishMusicVolume()
+        } catch (_: Exception) {
+            volumeObserver = null
+        }
+    }
+
+    private val volumeUpdate = Runnable { publishMusicVolume() }
+
     // ---------------- المكالمات ----------------
+
+    // ---------------- حالة الاتصال ----------------
+
+    private fun registerNetworkMonitor() {
+        try {
+            val cm = ctx.getSystemService(ConnectivityManager::class.java)
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    publishNetworkName(cm.getNetworkCapabilities(network))
+                }
+
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    publishNetworkName(capabilities)
+                }
+
+                override fun onLost(network: Network) {
+                    publishNetworkName(cm.getNetworkCapabilities(cm.activeNetwork))
+                }
+            }
+            networkCallback = callback
+            cm.registerDefaultNetworkCallback(callback)
+        } catch (_: Exception) {
+            networkCallback = null
+        }
+    }
+
+    private fun publishNetworkName(capabilities: NetworkCapabilities?) {
+        val s = Cfg.value
+        val label = when {
+            capabilities == null -> if (s.language == "en") "Offline" else "غير متصل"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> if (s.language == "en") "Mobile data" else "بيانات الهاتف"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> if (s.language == "en") "Connected" else "متصل"
+        }
+        if (label == lastNetworkLabel) return
+        val previous = lastNetworkLabel
+        lastNetworkLabel = label
+        if (previous != null) {
+            IslandBus.postTransient(
+                TransientData("network", "NET", if (s.language == "en") "Network changed" else "تغيّرت الشبكة", label),
+                2600
+            )
+        }
+    }
 
     private fun registerTelephony() {
         if (!granted(Manifest.permission.READ_PHONE_STATE)) return

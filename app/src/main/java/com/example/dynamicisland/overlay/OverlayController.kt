@@ -93,6 +93,17 @@ class OverlayController(private val service: AccessibilityService) {
         val d = service.resources.displayMetrics.density
         lp.x = (s.offsetX * d).toInt()
         lp.y = if (s.shape == 3) 0 else (s.offsetY * d).toInt()
+        try {
+            if (s.glassEnabled && s.glassBlur > 0) {
+                lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                lp.setBlurBehindRadius((s.glassBlur * d).toInt().coerceIn(0, 160))
+            } else {
+                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                lp.setBlurBehindRadius(0)
+            }
+        } catch (_: Exception) {
+            // Background blur is optional; rendering remains usable if the OEM compositor declines it.
+        }
         if (v != null && v.isAttachedToWindow) {
             try {
                 wm.updateViewLayout(v, lp)

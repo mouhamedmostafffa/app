@@ -36,3 +36,6 @@ data class WeatherData(val temp: Int, val code: Int, val rainChance: Int, val up
 data class PrayerDay(val dayKey: Int, val names: List<String>, val times: List<Long>, val tomorrowFajr: Long)
 data class Note(val id: Long, val text: String, val audio: String?)
 data class LrcLine(val ms: Long, val text: String)
+
+/** Snapshot of the media-stream volume used by the custom island HUD. */
+data class VolumeData(val streamType: Int, val level: Int, val max: Int, val changedAt: Long)

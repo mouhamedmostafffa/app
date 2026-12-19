@@ -159,6 +159,8 @@ private val PERMS = listOf(
     Perm("النشاط البدني", "Physical activity", "عداد الخطوات", "Step counter", Manifest.permission.ACTIVITY_RECOGNITION),
     Perm("الموقع التقريبي", "Approximate location", "الطقس ومواقيت الصلاة", "Weather and prayer times", Manifest.permission.ACCESS_COARSE_LOCATION),
     Perm("البلوتوث", "Bluetooth", "اسم السماعة المتصلة", "Connected headset name", Manifest.permission.BLUETOOTH_CONNECT),
+    Perm("الكاميرا / الفلاش", "Camera / flashlight", "لتشغيل فلاش الجهاز من لوحة التحكم", "To control the device flashlight", Manifest.permission.CAMERA),
+    Perm("التقويم", "Calendar", "لعرض الأحداث والمواعيد القادمة", "To show upcoming calendar events", Manifest.permission.READ_CALENDAR),
 )
 
 private var lastGrantedCount = -1
@@ -173,6 +175,8 @@ private fun MainScreen() {
     var tick by remember { mutableIntStateOf(0) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showApps by remember { mutableStateOf(false) }
+    var showNotifApps by remember { mutableStateOf(false) }
+    var showQuickApps by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -360,6 +364,7 @@ private fun MainScreen() {
                 }
                 1 -> {
                     SectionHeading(tr("المظهر والتخصيص", "LOOK & FEEL"), tr("تحكم في شكل الجزيرة ومقاساتها وألوانها.", "Fine-tune the island shape, dimensions and colors."))
+                    AppearanceLivePreview(cfg)
                     Panel {
                         SettingTitle(tr("الثيمات", "PRESETS"))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -390,9 +395,17 @@ private fun MainScreen() {
                         Spacer(Modifier.height(12.dp))
                         SettingTitle(tr("لون التمييز", "ACCENT"))
                         Swatches(cfg.accent) { update(cfg.copy(accent = it)) }
+                        Spacer(Modifier.height(12.dp))
+                        SettingTitle(tr("أسلوب الحركة", "ANIMATION STYLE"))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            listOf(tr("Fluid", "Fluid"), tr("سريع", "Snappy"), tr("هادئ", "Calm")).forEachIndexed { i, name ->
+                                ChoiceChip(name, cfg.animationPreset == i) { update(cfg.copy(animationPreset = i)) }
+                            }
+                        }
                     }
                     Panel {
                         SettingTitle(tr("الأحجام والموقع", "SIZE & POSITION"))
+                        ToggleSetting(tr("العرض التكيفي", "Adaptive width"), tr("يضبط عرض الجزيرة حسب حجم الشاشة والنشاط", "Adjusts island width to display size and activity type"), cfg.adaptiveWidth) { update(cfg.copy(adaptiveWidth = it)) }
                         SliderSetting(tr("العرض — خامل", "Idle width"), cfg.idleW, 40..220) { update(cfg.copy(idleW = it)) }
                         SliderSetting(tr("الارتفاع — خامل", "Idle height"), cfg.idleH, 20..60) { update(cfg.copy(idleH = it)) }
                         SliderSetting(tr("العرض — مصغّر", "Compact width"), cfg.compactW, 100..360) { update(cfg.copy(compactW = it)) }
@@ -402,6 +415,34 @@ private fun MainScreen() {
                         SliderSetting(tr("الإزاحة الأفقية", "Horizontal offset"), cfg.offsetX, -200..200) { update(cfg.copy(offsetX = it)) }
                         SliderSetting(tr("الإزاحة الرأسية", "Vertical offset"), cfg.offsetY, 0..120) { update(cfg.copy(offsetY = it)) }
                         SliderSetting(tr("الشفافية", "Opacity"), (cfg.opacity * 100).roundToInt(), 20..100, "%") { update(cfg.copy(opacity = it / 100f)) }
+                        ThinDivider()
+                        SettingTitle(tr("زجاج حي", "LIVE GLASS"))
+                        ToggleSetting(tr("تفعيل تأثير الزجاج", "Enable glass effect"), tr("شفافية وتدرج مع تمويه الخلفية المدعوم من النظام", "Translucency and gradient with system-supported background blur"), cfg.glassEnabled) { update(cfg.copy(glassEnabled = it)) }
+                        ToggleSetting(tr("تدرج لوني", "Gradient fill"), tr("مزج لون الخلفية مع لون التمييز", "Blend the surface and accent colors"), cfg.glassGradient) { update(cfg.copy(glassGradient = it)) }
+                        if (cfg.glassGradient) {
+                            SettingTitle(tr("نمط التدرج", "GRADIENT PRESET"))
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                listOf(tr("حسب اللون", "Accent"), tr("بنفسجي", "Violet"), tr("أزرق", "Blue"), tr("أخضر", "Emerald"), tr("ذهبي", "Amber")).forEachIndexed { i, name ->
+                                    ChoiceChip(name, cfg.gradientPreset == i) { update(cfg.copy(gradientPreset = i)) }
+                                }
+                            }
+                        }
+                        ToggleSetting(tr("ألوان حسب النشاط", "Per-activity colors"), tr("لون مختلف للموسيقى والمؤقت والمكالمات", "Distinct color accents for media, timer and calls"), cfg.perActivityThemes) { update(cfg.copy(perActivityThemes = it)) }
+                        SettingTitle(tr("نمط الأيقونات", "ICON STYLE"))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            listOf(tr("بسيط", "Minimal"), tr("ممتلئ", "Solid"), tr("اختصار", "Monogram")).forEachIndexed { i, name ->
+                                ChoiceChip(name, cfg.iconStyle == i) { update(cfg.copy(iconStyle = i)) }
+                            }
+                        }
+                        SliderSetting(tr("تمويه الخلفية", "Background blur"), cfg.glassBlur, 0..48, " px") { update(cfg.copy(glassBlur = it)) }
+                        SliderSetting(tr("قوة الإطار", "Border strength"), cfg.glassBorder, 0..100, "%") { update(cfg.copy(glassBorder = it)) }
+                        SliderSetting(tr("التوهج", "Glow strength"), cfg.glassGlow, 0..100, "%") { update(cfg.copy(glassGlow = it)) }
+                        SettingTitle(tr("أولوية النشاط", "ACTIVITY PRIORITY"))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            listOf(tr("ذكي", "Smart"), tr("الموسيقى", "Media"), tr("الإشعارات", "Notifications"), tr("المؤقت", "Timer")).forEachIndexed { i, name ->
+                                ChoiceChip(name, cfg.priorityMode == i) { update(cfg.copy(priorityMode = i)) }
+                            }
+                        }
                     }
                 }
                 2 -> {
@@ -443,6 +484,22 @@ private fun MainScreen() {
                         ToggleSetting(tr("ترجمة تلقائية", "Auto translate"), tr("ترجمة النص المنسوخ", "Translate copied text"), cfg.autoTranslate) { update(cfg.copy(autoTranslate = it)) }
                         ToggleSetting(tr("كلمات الأغاني", "Lyrics"), tr("عرض الكلمات عند توفرها", "Show lyrics when available"), cfg.modLyrics) { update(cfg.copy(modLyrics = it)) }
                         ToggleSetting(tr("موجات الصوت", "Audio visualizer"), tr("مؤشر متحرك أثناء التشغيل", "Animated playback indicator"), cfg.modVisualizer) { update(cfg.copy(modVisualizer = it)) }
+                        ToggleSetting(tr("مؤشر مستوى الصوت", "Volume HUD"), tr("يعرض مستوى الصوت داخل الجزيرة", "Shows the current volume inside the island"), cfg.modVolumeHud) { update(cfg.copy(modVolumeHud = it)) }
+                        ToggleSetting(tr("استبدال لوحة صوت النظام", "Replace system volume panel"), tr("يلتقط أزرار الصوت عبر خدمة الوصول. قد لا يعمل إذا كانت خدمة أخرى تستخدم تصفية المفاتيح.", "Filters hardware volume keys through Accessibility. May be unavailable when another service owns key filtering."), cfg.replaceSystemVolumeUi) { update(cfg.copy(replaceSystemVolumeUi = it)) }
+                    }
+                    Panel {
+                        SettingTitle(tr("فلترة الإشعارات", "NOTIFICATION FILTER"))
+                        Text(tr("حدد التطبيقات التي يُسمح لها بالظهور في الجزيرة. مكالمات النظام وتسجيل الشاشة تظل لها الأولوية.", "Choose which apps may appear in the island. System calls and screen recording remain prioritized."), color = Muted, fontSize = 11.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            listOf(tr("الكل", "All apps"), tr("المحددة فقط", "Selected only"), tr("استبعاد المحددة", "Exclude selected")).forEachIndexed { i, label ->
+                                ChoiceChip(label, cfg.notifFilterMode == i) { update(cfg.copy(notifFilterMode = i)) }
+                            }
+                        }
+                        if (cfg.notifFilterMode != 0) {
+                            val selectedCount = cfg.notifPackages.split(',').count { it.isNotBlank() }
+                            OutlinedButton(onClick = { showNotifApps = true }) { Text(tr("اختيار تطبيقات الإشعارات", "Choose notification apps") + " ($selectedCount)") }
+                        }
                     }
                     Panel {
                         SettingTitle(tr("الموقع والصلاة", "LOCATION & PRAYER"))
@@ -479,6 +536,8 @@ private fun MainScreen() {
                         ActionPicker(tr("سحب لأسفل", "Swipe down"), cfg.gSwipeDown) { update(cfg.copy(gSwipeDown = it)) }
                         ThinDivider()
                         ActionPicker(tr("سحب أفقي", "Horizontal swipe"), cfg.gSwipeSide) { update(cfg.copy(gSwipeSide = it)) }
+                        Spacer(Modifier.height(8.dp))
+                        SliderSetting(tr("حساسية السحب", "Swipe threshold"), cfg.gestureThresholdDp, 16..100, " dp") { update(cfg.copy(gestureThresholdDp = it)) }
                     }
                     Panel {
                         Text(tr("اقتراح عملي", "SUGGESTED SETUP"), color = Accent, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
@@ -500,6 +559,7 @@ private fun MainScreen() {
                         SliderSetting(tr("مدة التركيز", "Focus duration"), cfg.focusMin, 5..90, tr("د", "min")) { update(cfg.copy(focusMin = it)) }
                         SliderSetting(tr("مدة الراحة", "Break duration"), cfg.breakMin, 1..30, tr("د", "min")) { update(cfg.copy(breakMin = it)) }
                         SliderSetting(tr("مدة ظهور الإشعار", "Notification duration"), cfg.notifSeconds, 2..15, tr("ث", "sec")) { update(cfg.copy(notifSeconds = it)) }
+                        SliderSetting(tr("طيّ اللوحة تلقائيًا (0 = إيقاف)", "Auto-collapse (0 = off)"), cfg.autoCollapseSeconds, 0..30, tr("ث", "sec")) { update(cfg.copy(autoCollapseSeconds = it)) }
                         var quickReplies by remember(cfg.quickReplies) { mutableStateOf(cfg.quickReplies) }
                         OutlinedTextField(
                             value = quickReplies,
@@ -525,6 +585,17 @@ private fun MainScreen() {
                                 } else Toast.makeText(ctx, tr("لا توجد إعدادات في الحافظة", "No settings JSON in clipboard"), Toast.LENGTH_SHORT).show()
                             }) { Text(tr("استيراد", "Import")) }
                         }
+                    }
+                    Panel {
+                        SettingTitle(tr("اختصارات سريعة", "QUICK SHORTCUTS"))
+                        Text(tr("اختر التطبيقات التي تظهر في تبويب التحكم داخل الجزيرة.", "Choose apps to show in the island control dashboard."), color = Muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(8.dp))
+                        val quickCount = cfg.quickAppList.split(',').count { it.isNotBlank() }
+                        OutlinedButton(onClick = { showQuickApps = true }) { Text(tr("إدارة الاختصارات", "Manage shortcuts") + " ($quickCount)") }
+                    }
+                    Panel {
+                        SettingTitle(tr("نظرة سريعة", "QUICK PEEK"))
+                        ToggleSetting(tr("السماح بالنظرة السريعة", "Enable quick peek"), tr("إضافة نظرة سريعة إلى قائمة الإيماءات", "Add quick peek to the gesture actions"), cfg.quickPeekEnabled) { update(cfg.copy(quickPeekEnabled = it)) }
                     }
                     Panel {
                         SettingTitle(tr("تجربة", "PREVIEW"))
@@ -555,6 +626,64 @@ private fun MainScreen() {
             onDone = { update(cfg.copy(appList = it.joinToString(","))); showApps = false },
             onDismiss = { showApps = false }
         )
+    }
+    if (showNotifApps) {
+        AppPicker(
+            selected = cfg.notifPackages.split(',').filter { it.isNotBlank() }.toSet(),
+            onDone = { update(cfg.copy(notifPackages = it.joinToString(","))); showNotifApps = false },
+            onDismiss = { showNotifApps = false }
+        )
+    }
+    if (showQuickApps) {
+        AppPicker(
+            selected = cfg.quickAppList.split(',').filter { it.isNotBlank() }.toSet(),
+            onDone = { update(cfg.copy(quickAppList = it.joinToString(","))); showQuickApps = false },
+            onDismiss = { showQuickApps = false }
+        )
+    }
+}
+
+@Composable
+private fun AppearanceLivePreview(s: IslandSettings) {
+    Panel {
+        SettingTitle(tr("معاينة مباشرة", "LIVE PREVIEW"))
+        Box(
+            Modifier.fillMaxWidth().height(106.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF25232D), Color(0xFF101015))))
+                .border(1.dp, Edge, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Box(
+                Modifier.padding(top = 15.dp)
+                    .width(s.compactW.coerceIn(110, 330).dp)
+                    .height(s.compactH.coerceIn(28, 68).dp)
+                    .clip(RoundedCornerShape(s.cornerRadius.coerceIn(12, 40).dp))
+                    .background(
+                        if (s.glassGradient) Brush.linearGradient(
+                            listOf(
+                                Color(s.bgColor).copy(alpha = s.opacity),
+                                (when (s.gradientPreset) {
+                                    1 -> Color(0xFF9B6BFF)
+                                    2 -> Color(0xFF64A9FF)
+                                    3 -> Color(0xFF43D7A0)
+                                    4 -> Color(0xFFFFB45F)
+                                    else -> Color(s.accent)
+                                }).copy(alpha = 0.30f),
+                                Color(s.bgColor).copy(alpha = s.opacity)
+                            )
+                        ) else Brush.verticalGradient(listOf(Color(s.bgColor), Color(s.bgColor)))
+                    )
+                    .border((0.5f + s.glassBorder / 100f).dp, Color(s.accent).copy(alpha = (s.glassBorder / 130f).coerceIn(0f, 0.85f)), RoundedCornerShape(s.cornerRadius.coerceIn(12, 40).dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color(s.accent)))
+                    Text(tr("Dynamic Island", "Dynamic Island"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Text(tr("تتحدّث المعاينة مع تغييراتك", "Preview updates with your changes"), color = Muted, fontSize = 9.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+        }
     }
 }
 
@@ -680,7 +809,7 @@ private fun Swatches(current: Int, onPick: (Int) -> Unit) {
 private fun ActionPicker(label: String, value: Int, onPick: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val arNames = GA.names
-    val enNames = listOf("None", "Expand / collapse", "Open app", "Dismiss current event", "Play / pause media", "Next track", "Open event source", "Cycle events", "Open toolbox")
+    val enNames = listOf("None", "Expand / collapse", "Open app", "Dismiss current event", "Play / pause media", "Next track", "Open event source", "Cycle events", "Open toolbox", "Quick peek")
     val names = if (LocalAppLanguage.current == "en") enNames else arNames
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 13.sp)

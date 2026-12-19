@@ -26,10 +26,12 @@ object IslandBus {
     val weather = MutableStateFlow<WeatherData?>(null)
     val steps = MutableStateFlow(0)
     val bands = MutableStateFlow<FloatArray?>(null)
+    val volume = MutableStateFlow<VolumeData?>(null)
 
     val expanded = MutableStateFlow(false)
     val dashboard = MutableStateFlow(false)
     val selected = MutableStateFlow<String?>(null)
+    val quickPeek = MutableStateFlow(false)
     val hidden = MutableStateFlow(false)
     val foregroundPkg = MutableStateFlow("")
 
@@ -48,6 +50,7 @@ object IslandBus {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var clearJob: Job? = null
     private var transJob: Job? = null
+    private var volumeJob: Job? = null
 
     fun postNotif(n: NotifData) {
         notif.value = n
@@ -67,6 +70,15 @@ object IslandBus {
         }
     }
 
+    fun postVolume(v: VolumeData, ms: Long = 2200) {
+        volume.value = v
+        volumeJob?.cancel()
+        volumeJob = scope.launch {
+            delay(ms)
+            if (volume.value?.changedAt == v.changedAt && !expanded.value) volume.value = null
+        }
+    }
+
     fun clearNotif(key: String) {
         if (notif.value?.key == key) notif.value = null
     }
@@ -76,6 +88,7 @@ object IslandBus {
             "notif" -> notif.value = null
             "transient" -> transient.value = null
             "timer" -> TimerEngine.dismissDone()
+            "volume" -> volume.value = null
         }
     }
 
@@ -83,7 +96,9 @@ object IslandBus {
         expanded.value = false
         dashboard.value = false
         selected.value = null
+        quickPeek.value = false
         notif.value = null
         transient.value = null
+        volume.value = null
     }
 }

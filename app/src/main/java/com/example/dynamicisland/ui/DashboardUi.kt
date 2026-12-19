@@ -1,6 +1,15 @@
 package com.example.dynamicisland.ui
 
+import android.Manifest
 import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.provider.CalendarContract
+import android.provider.Settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,6 +18,7 @@ import android.media.MediaPlayer
 import android.net.TrafficStats
 import android.os.SystemClock
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,11 +30,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -51,6 +64,7 @@ import com.example.dynamicisland.core.IslandBus
 import com.example.dynamicisland.core.Store
 import com.example.dynamicisland.core.Translate
 import com.example.dynamicisland.data.IslandSettings
+import com.example.dynamicisland.data.Cfg
 import com.example.dynamicisland.util.BatteryInfo
 import com.example.dynamicisland.util.SysStats
 import kotlinx.coroutines.delay
@@ -66,7 +80,8 @@ internal fun Dashboard(s: IslandSettings) {
     var tab by remember { mutableIntStateOf(0) }
     val tabs = listOf(
         tr("مؤقت", "Timer"), tr("حاسبة", "Calc"), tr("النظام", "System"),
-        tr("معلومات", "Info"), tr("الحافظة", "Clips"), tr("ملاحظات", "Notes")
+        tr("معلومات", "Info"), tr("الحافظة", "Clips"), tr("ملاحظات", "Notes"),
+        tr("تحكم", "Controls"), tr("الأجندة", "Agenda")
     )
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -102,6 +117,8 @@ internal fun Dashboard(s: IslandSettings) {
                     3 -> InfoPanel()
                     4 -> ClipPanel()
                     5 -> NotesPanel(s)
+                    6 -> QuickControlsPanel()
+                    7 -> AgendaPanel()
                 }
             }
         }
@@ -210,6 +227,7 @@ private fun SystemPanel() {
             Text("↓  RX  ${speed(rx)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text("↑  TX  ${speed(tx)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
+        Text(tr("الاتصال: ${networkLabel(ctx)}", "Connection: ${networkLabel(ctx)}"), fontSize = 12.sp, color = Grey)
         Text(
             tr("البطارية", "Battery") + "  ${batt.level}%" +
                 (if (batt.charging) "  •  " + String.format(Locale.US, "%.1f W", batt.watt) else "") +
@@ -309,6 +327,234 @@ private fun fmtLong(ms: Long, english: Boolean): String {
         if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
     } else {
         if (m >= 60) "${m / 60}س ${m % 60}د" else "${m}د"
+    }
+}
+
+// ---------------- أدوات النظام السريعة ----------------
+
+private fun networkLabel(ctx: Context): String {
+    return try {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val network = cm.activeNetwork ?: return tr("غير متصل", "Offline")
+        val caps = cm.getNetworkCapabilities(network) ?: return tr("غير متصل", "Offline")
+        when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> tr("بيانات الهاتف", "Mobile data")
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+            else -> tr("متصل", "Connected")
+        }
+    } catch (_: Exception) {
+        tr("غير معروف", "Unknown")
+    }
+}
+
+@Composable
+private fun QuickControlsPanel() {
+    val ctx = LocalContext.current
+    val cameraManager = remember(ctx) { ctx.getSystemService(CameraManager::class.java) }
+    val notificationManager = remember(ctx) { ctx.getSystemService(NotificationManager::class.java) }
+    var torchOn by remember { mutableStateOf(false) }
+    var dndOn by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    val cameraGranted = ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    val dndGranted = notificationManager.isNotificationPolicyAccessGranted
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            dndOn = notificationManager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+            delay(1000)
+        }
+    }
+
+    fun toggleTorch() {
+        if (!cameraGranted) {
+            status = tr("افتح التطبيق وامنح إذن الكاميرا لتشغيل الفلاش.", "Open the app and grant Camera permission to use the flashlight.")
+            launch(ctx, MainActivity::class.java)
+            return
+        }
+        try {
+            val id = cameraManager.cameraIdList.firstOrNull { cameraId ->
+                cameraManager.getCameraCharacteristics(cameraId).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+            if (id == null) {
+                status = tr("الفلاش غير متاح على هذا الجهاز.", "Flashlight is unavailable on this device.")
+                return
+            }
+            torchOn = !torchOn
+            cameraManager.setTorchMode(id, torchOn)
+            status = if (torchOn) tr("الفلاش يعمل", "Flashlight on") else tr("الفلاش متوقف", "Flashlight off")
+        } catch (_: SecurityException) {
+            torchOn = false
+            status = tr("تعذر الوصول للفلاش. تحقق من الإذن.", "Could not access the flashlight. Check permission.")
+        } catch (_: Exception) {
+            torchOn = false
+            status = tr("تعذر تشغيل الفلاش الآن.", "Could not toggle flashlight right now.")
+        }
+    }
+
+    fun toggleDnd() {
+        if (!notificationManager.isNotificationPolicyAccessGranted) {
+            status = tr("اسمح للتطبيق بإدارة وضع عدم الإزعاج من إعدادات أندرويد.", "Allow Do Not Disturb access in Android settings.")
+            try {
+                ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {
+                launch(ctx, MainActivity::class.java)
+            }
+            return
+        }
+        try {
+            val target = if (notificationManager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY
+            } else {
+                NotificationManager.INTERRUPTION_FILTER_ALL
+            }
+            notificationManager.setInterruptionFilter(target)
+            dndOn = target != NotificationManager.INTERRUPTION_FILTER_ALL
+            status = if (dndOn) tr("تم تفعيل عدم الإزعاج", "Do Not Disturb enabled") else tr("تم إيقاف عدم الإزعاج", "Do Not Disturb disabled")
+        } catch (_: SecurityException) {
+            status = tr("أندرويد رفض تغيير وضع عدم الإزعاج.", "Android denied the Do Not Disturb change.")
+        }
+    }
+
+    val shortcuts = remember(Cfg.value.quickAppList) {
+        Cfg.value.quickAppList.split(',').filter { it.isNotBlank() }.take(12)
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(tr("تحكم سريع", "QUICK CONTROLS"), fontSize = 11.sp, color = Grey, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ControlTile(
+                title = tr("الكشاف", "Flashlight"), subtitle = if (torchOn) tr("يعمل", "On") else tr("متوقف", "Off"),
+                active = torchOn, modifier = Modifier.weight(1f), onClick = { toggleTorch() }
+            )
+            ControlTile(
+                title = tr("عدم الإزعاج", "Do Not Disturb"), subtitle = if (!dndGranted) tr("إذن مطلوب", "Permission needed") else if (dndOn) tr("مفعّل", "On") else tr("متوقف", "Off"),
+                active = dndOn, modifier = Modifier.weight(1f), onClick = { toggleDnd() }
+            )
+        }
+        Text(tr("الشبكة الحالية: ${networkLabel(ctx)}", "Current network: ${networkLabel(ctx)}"), fontSize = 12.sp, color = Grey)
+        if (status.isNotBlank()) Text(status, fontSize = 11.sp, color = Color(0xFFD9C5F0))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("اختصارات التطبيقات", "APP SHORTCUTS"), fontSize = 11.sp, color = Grey, fontWeight = FontWeight.Bold)
+            Text(tr("تعديل من الإعدادات", "Edit in settings"), fontSize = 9.sp, color = Color(0xFFD0B1F2))
+        }
+        if (shortcuts.isEmpty()) {
+            Text(tr("لم تضف اختصارات بعد. أضف تطبيقات من تبويب المزيد.", "No shortcuts yet. Add apps from the More tab."), fontSize = 11.sp, color = Grey)
+        } else {
+            shortcuts.chunked(3).forEach { rowApps ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    rowApps.forEach { pkg ->
+                        val label = remember(pkg) {
+                            runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+                        }
+                        ControlTile(title = label, subtitle = pkg.substringAfterLast('.').take(12), active = false, modifier = Modifier.weight(1f)) {
+                            val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
+                            if (intent != null) runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            else status = tr("التطبيق غير مثبت أو لا يمكن فتحه.", "App is not installed or cannot be launched.")
+                        }
+                    }
+                    repeat((3 - rowApps.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        OutlinedButton(onClick = { launch(ctx, MainActivity::class.java) }) {
+            Text(tr("إدارة الأذونات والاختصارات", "Manage permissions and shortcuts"))
+        }
+    }
+}
+
+@Composable
+private fun ControlTile(
+    title: String,
+    subtitle: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier.clip(RoundedCornerShape(13.dp))
+            .background(if (active) Color(0xFF3A2D4B) else Color(0xFF26262E))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, fontSize = 9.sp, color = if (active) Color(0xFFE2C8FF) else Grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private data class CalendarEntry(val title: String, val begin: Long, val end: Long, val location: String, val allDay: Boolean)
+
+@Composable
+private fun AgendaPanel() {
+    val ctx = LocalContext.current
+    var items by remember { mutableStateOf<List<CalendarEntry>>(emptyList()) }
+    var lastError by remember { mutableStateOf(false) }
+    val granted = ctx.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(granted) {
+        if (granted) {
+            while (true) {
+                try {
+                    val start = System.currentTimeMillis()
+                    val finish = start + 7L * 24 * 60 * 60 * 1000
+                    val uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
+                        .appendPath(start.toString()).appendPath(finish.toString()).build()
+                    val projection = arrayOf(
+                        CalendarContract.Instances.TITLE,
+                        CalendarContract.Instances.BEGIN,
+                        CalendarContract.Instances.END,
+                        CalendarContract.Instances.EVENT_LOCATION,
+                        CalendarContract.Instances.ALL_DAY
+                    )
+                    val found = mutableListOf<CalendarEntry>()
+                    ctx.contentResolver.query(uri, projection, null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { cursor ->
+                        val titleCol = cursor.getColumnIndexOrThrow(CalendarContract.Instances.TITLE)
+                        val beginCol = cursor.getColumnIndexOrThrow(CalendarContract.Instances.BEGIN)
+                        val endCol = cursor.getColumnIndexOrThrow(CalendarContract.Instances.END)
+                        val locationCol = cursor.getColumnIndexOrThrow(CalendarContract.Instances.EVENT_LOCATION)
+                        val allDayCol = cursor.getColumnIndexOrThrow(CalendarContract.Instances.ALL_DAY)
+                        while (cursor.moveToNext() && found.size < 12) {
+                            found += CalendarEntry(
+                                cursor.getString(titleCol).orEmpty(), cursor.getLong(beginCol), cursor.getLong(endCol),
+                                cursor.getString(locationCol).orEmpty(), cursor.getInt(allDayCol) == 1
+                            )
+                        }
+                    }
+                    items = found
+                    lastError = false
+                } catch (_: SecurityException) {
+                    lastError = true
+                } catch (_: Exception) {
+                    lastError = true
+                }
+                delay(60_000)
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(tr("الأيام السبعة القادمة", "NEXT 7 DAYS"), fontSize = 11.sp, color = Grey, fontWeight = FontWeight.Bold)
+        when {
+            !granted -> {
+                Text(tr("التقويم يحتاج إذن القراءة. افتح التطبيق وامنح إذن التقويم من الصفحة الرئيسية.", "Calendar access is needed. Open the app and grant Calendar permission on the overview page."), fontSize = 12.sp, color = Grey)
+                OutlinedButton(onClick = { launch(ctx, MainActivity::class.java) }) { Text(tr("فتح إعدادات الأذونات", "Open permission settings")) }
+            }
+            lastError -> Text(tr("تعذر قراءة التقويم. تحقق من الأذونات والتقويم الافتراضي.", "Could not read the calendar. Check permissions and the default calendar."), fontSize = 12.sp, color = Grey)
+            items.isEmpty() -> Text(tr("لا توجد مواعيد قادمة خلال أسبوع.", "No upcoming events in the next seven days."), fontSize = 12.sp, color = Grey)
+            else -> items.forEach { item ->
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(Color(0xFF24242B)).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(item.title.ifBlank { tr("حدث بدون عنوان", "Untitled event") }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val locale = if (AppLanguageState.language == "en") Locale.US else Locale.getDefault()
+                    val time = if (item.allDay) tr("طوال اليوم", "All day") else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, locale).format(Date(item.begin))
+                    Text(time, fontSize = 10.sp, color = Color(0xFFD8C2F5))
+                    if (item.location.isNotBlank()) Text(item.location, fontSize = 10.sp, color = Grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 

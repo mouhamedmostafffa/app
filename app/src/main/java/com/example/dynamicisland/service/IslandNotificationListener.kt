@@ -110,6 +110,11 @@ class IslandNotificationListener : NotificationListenerService() {
         if (handleRecOrCall(sbn)) return
         val s = Cfg.value
         if (!s.modNotif) return
+        val filteredPackages = s.notifPackages.split(',').filter { it.isNotBlank() }.toSet()
+        when (s.notifFilterMode) {
+            1 -> if (sbn.packageName !in filteredPackages) return
+            2 -> if (sbn.packageName in filteredPackages) return
+        }
         if (sbn.isOngoing) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (n.category == Notification.CATEGORY_TRANSPORT || n.category == Notification.CATEGORY_PROGRESS) return

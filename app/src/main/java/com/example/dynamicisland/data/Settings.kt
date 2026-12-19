@@ -29,9 +29,10 @@ object GA {
     const val SOURCE = 6
     const val CYCLE = 7
     const val DASH = 8
+    const val PEEK = 9
     val names = listOf(
         "بدون", "توسيع/تصغير", "فتح التطبيق", "إغلاق", "تشغيل/إيقاف الميديا",
-        "الأغنية التالية", "فتح مصدر الحدث", "تبديل بين الأحداث", "لوحة الأدوات"
+        "الأغنية التالية", "فتح مصدر الحدث", "تبديل بين الأحداث", "لوحة الأدوات", "نظرة سريعة"
     )
 }
 
@@ -83,12 +84,33 @@ data class IslandSettings(
     var modClipboard: Boolean = true,
     var modLyrics: Boolean = true,
     var modVisualizer: Boolean = true,
+    var modVolumeHud: Boolean = true,
+    var replaceSystemVolumeUi: Boolean = false,
     var modQuickReply: Boolean = true,
     var autoTranslate: Boolean = false,
     // قيم
     var focusMin: Int = 25,
     var breakMin: Int = 5,
     var notifSeconds: Int = 5,
+    // سلوك التفاعل والأنيميشن
+    var autoCollapseSeconds: Int = 0, // 0 = disabled
+    var gestureThresholdDp: Int = 40,
+    var animationPreset: Int = 0, // 0 fluid, 1 snappy, 2 calm
+    // Glass rendering and contextual behaviour
+    var glassEnabled: Boolean = true,
+    var glassBlur: Int = 22,
+    var glassGradient: Boolean = true,
+    var glassBorder: Int = 48,
+    var glassGlow: Int = 24,
+    var perActivityThemes: Boolean = true,
+    var adaptiveWidth: Boolean = true,
+    var priorityMode: Int = 0, // 0 smart, 1 media, 2 notifications, 3 timer
+    var quickPeekEnabled: Boolean = true,
+    var notifFilterMode: Int = 0, // 0 off, 1 allow selected only, 2 block selected
+    var notifPackages: String = "",
+    var quickAppList: String = "",
+    var gradientPreset: Int = 0, // 0 accent blend, 1 violet, 2 blue, 3 emerald, 4 amber
+    var iconStyle: Int = 0, // 0 minimal badge, 1 solid badge, 2 monogram
     var quickReplies: String = "تمام|ثواني وأرد|مشغول دلوقتي|شكراً",
     // الموقع والصلاة
     var useGps: Boolean = true,

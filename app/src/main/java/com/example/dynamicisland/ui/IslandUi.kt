@@ -17,14 +17,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,6 +54,21 @@ import kotlin.math.abs
 
 internal enum class Mode { IDLE, COMPACT, EXPANDED, DASH }
 internal data class ActItem(val id: String, val prio: Int)
+
+internal fun activityAccent(id: String, s: IslandSettings): Color {
+    if (!s.perActivityThemes) return Color(s.accent)
+    return when (id) {
+        "call" -> Color(0xFF55D6A2)
+        "timer" -> Color(0xFFC6A0FF)
+        "notif" -> Color(0xFF79B9FF)
+        "media" -> Color(0xFFDD9CFF)
+        "volume" -> Color(0xFF9DB7FF)
+        "privacy" -> Color(0xFFFFB86B)
+        "rec" -> Color(0xFFFF6961)
+        "prayer" -> Color(0xFFD7C3FF)
+        else -> Color(s.accent)
+    }
+}
 
 @Composable
 fun IslandRoot() {
@@ -87,6 +101,7 @@ private fun islandShape(s: IslandSettings, maxR: Dp): Shape = when (s.shape) {
 private fun IslandBody(s: IslandSettings) {
     val ctx = LocalContext.current
     val screenW = LocalConfiguration.current.screenWidthDp
+    val layoutDirection = LocalLayoutDirection.current
 
     val notif by IslandBus.notif.collectAsState()
     val media by IslandBus.media.collectAsState()
@@ -95,6 +110,7 @@ private fun IslandBody(s: IslandSettings) {
     val rec by IslandBus.rec.collectAsState()
     val trans by IslandBus.transient.collectAsState()
     val prayer by IslandBus.prayerSoon.collectAsState()
+    val volume by IslandBus.volume.collectAsState()
     val timer by TimerEngine.state.collectAsState()
     val expanded by IslandBus.expanded.collectAsState()
     val dash by IslandBus.dashboard.collectAsState()
@@ -102,7 +118,8 @@ private fun IslandBody(s: IslandSettings) {
 
     // الأولوية: مكالمة > تايمر بينتهي > إشعار > حدث > صلاة > خصوصية > تسجيل شاشة > تايمر شغال > ميديا
     val acts = buildList<ActItem> {
-        if (callState != TelephonyManager.CALL_STATE_IDLE && s.modCall) add(ActItem("call", 100))
+        if (callState != TelephonyManager.CALL_STATE_IDLE && s.modCall) add(ActItem("call", 1000))
+        if (volume != null && s.modVolumeHud) add(ActItem("volume", 92))
         if (timer.status == TimerStatus.DONE && s.modTimer) add(ActItem("timer", 95))
         if (notif != null && s.modNotif) add(ActItem("notif", 90))
         if (trans != null) add(ActItem("transient", 85))
@@ -113,6 +130,15 @@ private fun IslandBody(s: IslandSettings) {
             add(ActItem("timer", 60))
         }
         if (media != null && s.modMedia) add(ActItem("media", 50))
+    }.map { item ->
+        val boostedId = when (s.priorityMode) {
+            1 -> "media"
+            2 -> "notif"
+            3 -> "timer"
+            else -> null
+        }
+        val boost = if (item.id == boostedId && item.id != "call") 35 else 0
+        item.copy(prio = item.prio + boost)
     }.sortedByDescending { it.prio }
 
     val primary = acts.firstOrNull { it.id == sel }?.id ?: acts.firstOrNull()?.id
@@ -123,6 +149,19 @@ private fun IslandBody(s: IslandSettings) {
         if (acts.isEmpty()) IslandBus.expanded.value = false
     }
 
+    val quickPeek by IslandBus.quickPeek.collectAsState()
+    LaunchedEffect(expanded, dash, primary, s.autoCollapseSeconds, quickPeek) {
+        val seconds = if (quickPeek) 2 else s.autoCollapseSeconds.coerceIn(0, 30)
+        if (expanded && !dash && seconds > 0) {
+            kotlinx.coroutines.delay(seconds * 1000L)
+            if (IslandBus.expanded.value && !IslandBus.dashboard.value) {
+                IslandBus.expanded.value = false
+                IslandBus.quickPeek.value = false
+                if (primary == "volume") IslandBus.volume.value = null
+            }
+        }
+    }
+
     val mode = when {
         dash -> Mode.DASH
         acts.isEmpty() -> Mode.IDLE
@@ -131,19 +170,56 @@ private fun IslandBody(s: IslandSettings) {
     }
     val split = mode == Mode.COMPACT && secondary != null
 
+    // Keep a small, consistent edge inset. Adaptive expanded mode grows with
+    // the display instead of being capped by a fixed phone-sized width.
+    val safeScreenWidth = (screenW - 4).coerceAtLeast(180)
     val (tw, th) = when (mode) {
-        Mode.IDLE -> (if (s.shape == 2) s.idleH else s.idleW) to s.idleH
-        Mode.COMPACT -> (if (split) s.compactW + 70 else s.compactW) to s.compactH
-        Mode.EXPANDED -> minOf(maxOf(s.expandedW, 320), screenW - 16) to s.expandedH
-        Mode.DASH -> minOf(maxOf(s.expandedW, 370), screenW - 16) to 392
+        Mode.IDLE -> minOf(if (s.shape == 2) s.idleH else s.idleW, safeScreenWidth) to s.idleH
+        Mode.COMPACT -> {
+            val adaptiveCompact = if (split) (screenW * 0.68f).toInt() else (screenW * 0.54f).toInt()
+            val compactWidth = if (s.adaptiveWidth) maxOf(s.compactW, adaptiveCompact) else s.compactW
+            minOf(compactWidth, safeScreenWidth) to if (split) maxOf(s.compactH, 44) else s.compactH
+        }
+        Mode.EXPANDED -> {
+            val expandedWidth = if (s.adaptiveWidth) maxOf(s.expandedW, (screenW * 0.96f).toInt()) else s.expandedW
+            minOf(expandedWidth, safeScreenWidth) to s.expandedH
+        }
+        Mode.DASH -> {
+            val dashWidth = if (s.adaptiveWidth) maxOf(s.expandedW, (screenW * 0.96f).toInt()) else maxOf(s.expandedW, 370)
+            minOf(dashWidth, safeScreenWidth) to 440
+        }
     }
 
-    val spec = spring<Dp>(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+    val spec = when (s.animationPreset) {
+        1 -> spring<Dp>(dampingRatio = 0.48f, stiffness = Spring.StiffnessHigh)
+        2 -> spring<Dp>(dampingRatio = 0.92f, stiffness = Spring.StiffnessLow)
+        else -> spring<Dp>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+    }
     val w by animateDpAsState(tw.dp, spec, label = "w")
     val h by animateDpAsState(th.dp, spec, label = "h")
 
     val shape = islandShape(s, h / 2)
     val bg = Color(s.bgColor).copy(alpha = s.opacity)
+    val accent = primary?.let { activityAccent(it, s) } ?: Color(s.accent)
+    val gradientAccent = when (s.gradientPreset) {
+        1 -> Color(0xFF9B6BFF)
+        2 -> Color(0xFF64A9FF)
+        3 -> Color(0xFF43D7A0)
+        4 -> Color(0xFFFFB45F)
+        else -> Color(s.accent)
+    }
+    val surfaceBrush = if (s.glassGradient) {
+        Brush.linearGradient(
+            listOf(
+                bg.copy(alpha = s.opacity),
+                gradientAccent.copy(alpha = if (s.glassEnabled) 0.34f else 0.14f),
+                bg.copy(alpha = s.opacity * 0.94f),
+                gradientAccent.copy(alpha = if (s.glassEnabled) 0.14f else 0.06f)
+            )
+        )
+    } else androidx.compose.ui.graphics.SolidColor(bg)
+    val glowElevation = (s.glassGlow.coerceIn(0, 100) / 14f).dp
+    val edgeAlpha = (s.glassBorder.coerceIn(0, 100) / 220f + s.glassGlow.coerceIn(0, 100) / 380f).coerceIn(0f, 0.85f)
 
     val gestures = if (mode == Mode.DASH) {
         Modifier
@@ -151,14 +227,27 @@ private fun IslandBody(s: IslandSettings) {
         val onDouble: ((Offset) -> Unit)? =
             if (s.gDouble != GA.NONE) fun(o: Offset) { perform(s.gDouble, ctx, acts, primary) } else null
         Modifier
-            .pointerInput(s.gTap, s.gLong, s.gDouble, mode, actKey, primary) {
+            .pointerInput(s.gTap, s.gLong, s.gDouble, mode, actKey, primary, secondary, layoutDirection) {
                 detectTapGestures(
-                    onTap = { perform(s.gTap, ctx, acts, primary) },
+                    onTap = { tapOffset ->
+                        if (mode == Mode.COMPACT && secondary != null && primary != null && s.gTap == GA.TOGGLE) {
+                            val firstSegmentIsRight = layoutDirection == LayoutDirection.Rtl
+                            val tappedPrimary = if (firstSegmentIsRight) {
+                                tapOffset.x >= size.width / 2f
+                            } else {
+                                tapOffset.x < size.width / 2f
+                            }
+                            IslandBus.selected.value = if (tappedPrimary) primary else secondary
+                            IslandBus.expanded.value = true
+                        } else {
+                            perform(s.gTap, ctx, acts, primary)
+                        }
+                    },
                     onLongPress = { perform(s.gLong, ctx, acts, primary) },
                     onDoubleTap = onDouble,
                 )
             }
-            .pointerInput(s.gSwipeUp, s.gSwipeDown, s.gSwipeSide, mode, actKey, primary) {
+            .pointerInput(s.gSwipeUp, s.gSwipeDown, s.gSwipeSide, s.gestureThresholdDp, mode, actKey, primary) {
                 var dx = 0f
                 var dy = 0f
                 detectDragGestures(
@@ -172,7 +261,7 @@ private fun IslandBody(s: IslandSettings) {
                         dy += amount.y
                     },
                     onDragEnd = {
-                        val thr = 40.dp.toPx()
+                        val thr = s.gestureThresholdDp.coerceIn(16, 100).dp.toPx()
                         if (abs(dy) >= abs(dx)) {
                             if (dy < -thr) perform(s.gSwipeUp, ctx, acts, primary)
                             else if (dy > thr) perform(s.gSwipeDown, ctx, acts, primary)
@@ -187,15 +276,16 @@ private fun IslandBody(s: IslandSettings) {
     Box(
         modifier = Modifier
             .size(w.coerceAtLeast(0.dp), h.coerceAtLeast(0.dp))
+            .shadow(if (s.glassEnabled) glowElevation else 0.dp, shape, clip = false)
             .clip(shape)
-            .background(bg)
+            .background(surfaceBrush)
             .border(
-                1.dp,
+                (0.5f + s.glassBorder.coerceIn(0, 100) / 100f).dp,
                 Brush.linearGradient(
                     listOf(
-                        Color(0xFF5B3C75).copy(alpha = 0.55f),
-                        Color(s.accent).copy(alpha = 0.52f),
-                        Color(0xFF4A315F).copy(alpha = 0.42f)
+                        Color.White.copy(alpha = edgeAlpha * 0.52f),
+                        accent.copy(alpha = edgeAlpha),
+                        Color.White.copy(alpha = edgeAlpha * 0.34f)
                     )
                 ),
                 shape
@@ -203,38 +293,58 @@ private fun IslandBody(s: IslandSettings) {
             .then(gestures)
     ) {
         AnimatedContent(
-            targetState = mode to if (mode == Mode.DASH) null else primary,
+            targetState = Triple(
+                mode,
+                if (mode == Mode.DASH) null else primary,
+                if (mode == Mode.DASH) null else secondary
+            ),
             transitionSpec = {
-                (fadeIn(tween(190)) + scaleIn(initialScale = 0.975f, animationSpec = tween(190))) togetherWith fadeOut(tween(120))
+                val fadeInMs = if (s.animationPreset == 2) 300 else 190
+                val fadeOutMs = if (s.animationPreset == 2) 210 else 120
+                (fadeIn(tween(fadeInMs)) + scaleIn(
+                    initialScale = if (s.animationPreset == 1) 0.94f else 0.975f,
+                    animationSpec = when (s.animationPreset) {
+                        1 -> spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessHigh)
+                        2 -> spring(dampingRatio = 0.95f, stiffness = Spring.StiffnessLow)
+                        else -> spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                    }
+                )) togetherWith fadeOut(tween(fadeOutMs))
             },
             label = "dynamic-island-content"
-        ) { (shownMode, shownPrimary) ->
+        ) { (shownMode, shownPrimary, shownSecondary) ->
             when (shownMode) {
                 Mode.IDLE -> {}
                 Mode.DASH -> Dashboard(s)
                 Mode.COMPACT -> {
-                    val shownSecondary = acts.firstOrNull { it.id != shownPrimary }?.id
-                    val shownSplit = shownSecondary != null
-                    if (shownSplit && shownPrimary != null && shownSecondary != null) {
-                        Row(Modifier.fillMaxSize()) {
-                            Box(Modifier.weight(1f).fillMaxHeight()) { CompactView(shownPrimary, true, s) }
-                            Box(Modifier.weight(1f).fillMaxHeight()) { CompactView(shownSecondary, true, s) }
-                        }
+                    val shownPair = listOfNotNull(shownPrimary, shownSecondary).take(2)
+                    if (shownPair.size >= 2) {
+                        DualCompactView(shownPair[0], shownPair[1], s, (acts.size - 2).coerceAtLeast(0))
                     } else if (shownPrimary != null) {
                         CompactView(shownPrimary, false, s)
                     }
                 }
-                Mode.EXPANDED -> Box(Modifier.fillMaxSize()) {
-                    if (shownPrimary != null) ExpandedView(shownPrimary, s)
-                    if (acts.size > 1) {
-                        Row(
-                            Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            acts.forEach { a ->
-                                Box(
-                                    Modifier.size(5.dp).clip(CircleShape)
-                                        .background(if (a.id == shownPrimary) Color.White else Color(0x55FFFFFF))
+                Mode.EXPANDED -> {
+                    Box(Modifier.fillMaxSize()) {
+                        if (shownPrimary != null) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = if (shownSecondary != null) 42.dp else 0.dp)
+                            ) {
+                                ExpandedView(shownPrimary, s)
+                            }
+                        }
+                        if (shownSecondary != null) {
+                            Column(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                            ) {
+                                SecondaryActivityPill(
+                                    id = shownSecondary,
+                                    s = s,
+                                    overflowCount = (acts.size - 2).coerceAtLeast(0)
                                 )
                             }
                         }
@@ -277,7 +387,14 @@ private fun perform(a: Int, ctx: Context, acts: List<ActItem>, primary: String?)
         }
         GA.DASH -> {
             IslandBus.expanded.value = false
+            IslandBus.quickPeek.value = false
             IslandBus.dashboard.value = !IslandBus.dashboard.value
+        }
+        GA.PEEK -> {
+            if (Cfg.value.quickPeekEnabled && acts.isNotEmpty()) {
+                IslandBus.quickPeek.value = true
+                IslandBus.expanded.value = true
+            }
         }
     }
 }

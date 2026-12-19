@@ -2,9 +2,11 @@ package com.example.dynamicisland.ui
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,17 +22,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +55,7 @@ import com.example.dynamicisland.core.TimerEngine
 import com.example.dynamicisland.core.TimerKind
 import com.example.dynamicisland.core.TimerStatus
 import com.example.dynamicisland.data.IslandSettings
+import com.example.dynamicisland.data.Cfg
 
 private val Grey = Color(0xFFAAAAAA)
 
@@ -63,16 +72,156 @@ internal fun CompactView(id: String, mini: Boolean, s: IslandSettings) {
         "privacy" -> PrivacyCompact(mini)
         "rec" -> RecCompact(mini)
         "media" -> MediaCompact(mini)
+        "volume" -> VolumeCompact(mini)
+    }
+}
+
+/** Two concurrent activities in a single, balanced glass capsule. */
+@Composable
+internal fun DualCompactView(firstId: String, secondId: String, s: IslandSettings, overflowCount: Int = 0) {
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ActivityGlassSegment(firstId, s, Modifier.weight(1f))
+        Box(
+            Modifier
+                .width(1.dp)
+                .fillMaxHeight(0.56f)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.20f))
+        )
+        ActivityGlassSegment(secondId, s, Modifier.weight(1f))
+        if (overflowCount > 0) {
+            Box(
+                Modifier.padding(start = 2.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.10f)).padding(horizontal = 5.dp, vertical = 3.dp)
+            ) {
+                Text("+$overflowCount", color = Color.White.copy(alpha = 0.82f), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
 @Composable
-private fun CRow(content: @Composable RowScope.() -> Unit) {
+private fun ActivityGlassSegment(id: String, s: IslandSettings, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(15.dp)
+    val tint = activityAccent(id, s)
+    Box(
+        modifier
+            .fillMaxHeight()
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.105f),
+                        Color.White.copy(alpha = 0.045f),
+                        tint.copy(alpha = 0.095f)
+                    )
+                )
+            )
+            .border(0.8.dp, tint.copy(alpha = 0.38f), shape)
+    ) {
+        // Keep the existing activity-specific renderer so timers, calls and media
+        // continue to update live without duplicating their business logic.
+        CompactView(id, mini = true, s = s)
+    }
+}
+
+/** A compact live summary for the second activity while the first is expanded. */
+@Composable
+internal fun SecondaryActivityPill(id: String, s: IslandSettings, overflowCount: Int = 0) {
+    val shape = RoundedCornerShape(15.dp)
+    val tint = activityAccent(id, s)
     Row(
-        Modifier.fillMaxSize().padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content
-    )
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .clip(shape)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.105f),
+                        Color.White.copy(alpha = 0.045f),
+                        tint.copy(alpha = 0.10f)
+                    )
+                )
+            )
+            .border(0.8.dp, tint.copy(alpha = 0.42f), shape),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f)) {
+            CompactView(id, mini = true, s = s)
+        }
+        if (overflowCount > 0) {
+            Text(
+                "+$overflowCount",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(end = 10.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CRow(activityId: String, content: @Composable RowScope.() -> Unit) {
+    val settings by Cfg.flow.collectAsState()
+    val tint = activityAccent(activityId, settings)
+    val badge = when (activityId) {
+        "call" -> "C"
+        "timer" -> "T"
+        "notif" -> "N"
+        "transient" -> "E"
+        "prayer" -> "P"
+        "privacy" -> "S"
+        "rec" -> "R"
+        "volume" -> "V"
+        "media" -> "M"
+        else -> "•"
+    }
+    val monogram = when (activityId) {
+        "call" -> "CL"
+        "timer" -> "TM"
+        "notif" -> "NT"
+        "transient" -> "EV"
+        "prayer" -> "PR"
+        "privacy" -> "SC"
+        "rec" -> "RC"
+        "volume" -> "VL"
+        "media" -> "MD"
+        else -> "DI"
+    }
+    Row(
+        Modifier.fillMaxSize().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when (settings.iconStyle) {
+            1 -> Box(
+                Modifier.size(18.dp).clip(CircleShape).background(tint.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center
+            ) { Text(badge, color = Color(0xFF101014), fontSize = 9.sp, fontWeight = FontWeight.Black) }
+            2 -> Box(
+                Modifier.clip(RoundedCornerShape(6.dp))
+                    .background(tint.copy(alpha = 0.16f))
+                    .border(0.8.dp, tint.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) { Text(monogram, color = tint, fontSize = 7.sp, fontWeight = FontWeight.Bold) }
+            else -> Box(
+                Modifier.size(18.dp).clip(RoundedCornerShape(6.dp))
+                    .background(tint.copy(alpha = 0.12f))
+                    .border(0.8.dp, tint.copy(alpha = 0.42f), RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center
+            ) { Text(badge, color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+        }
+        Spacer(Modifier.width(6.dp))
+        Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically, content = content)
+    }
 }
 
 @Composable
@@ -91,7 +240,7 @@ private fun CallCompact(mini: Boolean) {
     val now by rememberNow()
     val label = if (st == TelephonyManager.CALL_STATE_RINGING) (info?.name?.ifBlank { null } ?: tr("مكالمة واردة", "Incoming call"))
     else if (start > 0) fmt(now - start) else tr("مكالمة", "Call")
-    CRow {
+    CRow("call") {
         Text(tr("اتصال", "CALL"), color = Color(0xFF75D6A1), fontSize = 9.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(7.dp))
         CText(label, mini, Modifier.weight(1f))
@@ -106,7 +255,7 @@ private fun TimerCompact(mini: Boolean) {
     val now by rememberNow(500)
     val e = TimerEngine.elapsedAt(t, now)
     val shown = if (t.kind == TimerKind.STOPWATCH) e else t.totalMs - e
-    CRow {
+    CRow("timer") {
         Text(tr("مؤقت", "TIMER"), color = Color(0xFFC8A2F4), fontSize = 8.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(6.dp))
         CText(if (t.status == TimerStatus.DONE) tr("انتهى", "Done") else fmt(shown), mini, Modifier.weight(1f))
@@ -117,7 +266,7 @@ private fun TimerCompact(mini: Boolean) {
 private fun NotifCompact(mini: Boolean) {
     val n by IslandBus.notif.collectAsState()
     n?.let {
-        CRow {
+        CRow("notif") {
             Thumb(it.icon, if (mini) 16.dp else 20.dp, 6.dp)
             Spacer(Modifier.width(8.dp))
             CText(it.title.ifBlank { it.appName }, mini, Modifier.weight(1f))
@@ -128,9 +277,25 @@ private fun NotifCompact(mini: Boolean) {
 @Composable
 private fun TransientCompact(mini: Boolean) {
     val t by IslandBus.transient.collectAsState()
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "transient-pulse")
+    val pulseAlpha = pulse.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(820),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "transient-alpha"
+    ).value
     t?.let {
-        CRow {
-            Text("•", color = Color(0xFFB77BFF), fontSize = 18.sp)
+        CRow("transient") {
+            if (it.id == "plug") {
+                Text("CHG", color = Color(0xFF63E6A3).copy(alpha = pulseAlpha), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            } else if (it.id == "network") {
+                Text("NET", color = Color(0xFF80B9FF), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            } else {
+                Text("•", color = Color(0xFFB77BFF), fontSize = 18.sp)
+            }
             Spacer(Modifier.width(6.dp))
             CText(it.title, mini, Modifier.weight(1f))
         }
@@ -142,7 +307,7 @@ private fun PrayerCompact(mini: Boolean) {
     val p by IslandBus.prayerSoon.collectAsState()
     val wall by rememberWall()
     p?.let {
-        CRow {
+        CRow("prayer") {
             Text(tr("صلاة", "PRAYER"), color = Color(0xFFD5C1FF), fontSize = 8.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(6.dp))
             val prayer = localizedPrayer(it.name)
@@ -155,7 +320,7 @@ private fun PrayerCompact(mini: Boolean) {
 private fun PrivacyCompact(mini: Boolean) {
     val p by IslandBus.privacy.collectAsState()
     p?.let {
-        CRow {
+        CRow("privacy") {
             if (it.cam) Text("CAM", color = Color(0xFF70D7A3), fontSize = 8.sp, fontWeight = FontWeight.Bold)
             if (it.mic) Text("MIC", color = Color(0xFFFFB36E), fontSize = 8.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(6.dp))
@@ -169,7 +334,7 @@ private fun RecCompact(mini: Boolean) {
     val r by IslandBus.rec.collectAsState()
     val now by rememberNow()
     r?.let {
-        CRow {
+        CRow("rec") {
             Text("●", color = Color(0xFFFF453A), fontSize = 11.sp)
             Spacer(Modifier.width(6.dp))
             CText(fmt(now - it.since), mini, Modifier.weight(1f))
@@ -178,13 +343,84 @@ private fun RecCompact(mini: Boolean) {
 }
 
 @Composable
+private fun VolumeCompact(mini: Boolean) {
+    val volume by IslandBus.volume.collectAsState()
+    val v = volume ?: return
+    val pct = (v.level * 100 / v.max.coerceAtLeast(1)).coerceIn(0, 100)
+    CRow("volume") {
+        Text("VOL", color = Color(0xFFD8C2F5), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(8.dp))
+        CText("$pct%", mini, Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            repeat(5) { i ->
+                Box(
+                    Modifier.width(3.dp).height((5 + i * 2).dp)
+                        .clip(CircleShape)
+                        .background(if (pct > i * 20) Color(0xFFD8C2F5) else Color.White.copy(alpha = 0.22f))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VolumeExpanded() {
+    val ctx = LocalContext.current
+    val volume by IslandBus.volume.collectAsState()
+    val v = volume ?: return
+    val audio = remember(ctx) { ctx.getSystemService(AudioManager::class.java) }
+    var level by remember(v.level, v.max, v.streamType) { mutableFloatStateOf(v.level.toFloat()) }
+    val max = v.max.coerceAtLeast(1)
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(tr("مستوى الصوت", "VOLUME"), color = Grey, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text("${level.toInt() * 100 / max}%", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+        Slider(
+            value = level.coerceIn(0f, max.toFloat()),
+            onValueChange = {
+                level = it
+                try {
+                    audio.setStreamVolume(v.streamType, it.toInt(), AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE)
+                } catch (_: SecurityException) {
+                }
+            },
+            valueRange = 0f..max.toFloat()
+        )
+        Text(tr("اسحب للتحكم في مستوى الصوت", "Slide to adjust volume"), color = Grey, fontSize = 11.sp)
+    }
+}
+
+@Composable
 private fun MediaCompact(mini: Boolean) {
     val m by IslandBus.media.collectAsState()
     m?.let {
-        CRow {
+        CRow("media") {
             Thumb(it.art, if (mini) 18.dp else 22.dp, 6.dp)
-            Spacer(Modifier.weight(1f))
-            Bars(it.playing)
+            Spacer(Modifier.width(6.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text(
+                    it.title.ifBlank { tr("تشغيل الموسيقى", "Now playing") },
+                    color = Color.White,
+                    fontSize = if (mini) 8.sp else 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!mini) {
+                    Text(
+                        it.artist,
+                        color = Grey,
+                        fontSize = 8.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.width(4.dp))
+            Bars(it.playing, Color(0xFFD3A2FF))
         }
     }
 }
@@ -203,6 +439,7 @@ internal fun ExpandedView(id: String, s: IslandSettings) {
             "privacy" -> PrivacyExpanded()
             "rec" -> RecExpanded()
             "media" -> MediaExpanded(s)
+            "volume" -> VolumeExpanded()
         }
     }
 }
