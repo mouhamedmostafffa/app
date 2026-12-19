@@ -11,3 +11,6 @@
 
 ## 2.0
 - Foundation for multitasking, responsive sizing, Glass styling, dashboard controls, and animation presets.
+
+## 2.1.2
+- Fixed Kotlin smart-cast errors in the compact and expanded incoming-call views by snapshotting the delegated caller icon into a stable local variable.

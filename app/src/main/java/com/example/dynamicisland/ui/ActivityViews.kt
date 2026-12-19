@@ -341,6 +341,8 @@ private fun CallCompact(mini: Boolean) {
     val ctx = LocalContext.current
     val st by IslandBus.callState.collectAsState()
     val info by IslandBus.callInfo.collectAsState()
+    // Snapshot the delegated value: a stable local can be smart-cast by Kotlin.
+    val callIcon = info?.icon
     val start by IslandBus.callStart.collectAsState()
     val locked by IslandBus.keyguardLocked.collectAsState()
     val now by rememberNow()
@@ -355,7 +357,7 @@ private fun CallCompact(mini: Boolean) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                if (!locked && info?.icon != null) Thumb(info.icon, 42.dp, 50.dp)
+                if (!locked && callIcon != null) Thumb(callIcon, 42.dp, 50.dp)
                 else Box(Modifier.size(38.dp).clip(CircleShape).background(Color.White.copy(alpha = .10f)), contentAlignment = Alignment.Center) { PhoneGlyph(Color.White) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Phone", color = Grey, fontSize = 10.sp, maxLines = 1)
@@ -677,13 +679,15 @@ private fun CallExpanded() {
     val ctx = LocalContext.current
     val st by IslandBus.callState.collectAsState()
     val info by IslandBus.callInfo.collectAsState()
+    // Snapshot the delegated value: a stable local can be smart-cast by Kotlin.
+    val callIcon = info?.icon
     val start by IslandBus.callStart.collectAsState()
     val locked by IslandBus.keyguardLocked.collectAsState()
     val now by rememberNow()
     val ringing = st == TelephonyManager.CALL_STATE_RINGING
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 17.dp), verticalArrangement = Arrangement.SpaceBetween) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!locked && info?.icon != null) Thumb(info.icon, 52.dp, 50.dp)
+            if (!locked && callIcon != null) Thumb(callIcon, 52.dp, 50.dp)
             else Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = .10f)), contentAlignment = Alignment.Center) { PhoneGlyph(Color.White) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Phone", color = Grey, fontSize = 11.sp)
