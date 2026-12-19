@@ -22,13 +22,44 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Locate Gradle project root
+        id: locate
+        shell: bash
+        run: |
+          set -e
+          GRADLEW_PATH="$(find . -maxdepth 3 -name gradlew -type f | head -n 1)"
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "gradlew not found"
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$GRADLEW_PATH")"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Found Gradle project at: $PROJECT_DIR"
+
       - name: Accept Android SDK licenses
         shell: bash
         run: |
           set -e
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           mkdir -p "$SDK_ROOT/licenses"
-          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          SDKMANAGER=""
+          for candidate in \
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_ROOT/cmdline-tools/20.0/bin/sdkmanager" \
+            "$SDK_ROOT/cmdline-tools/16.0/bin/sdkmanager"
+          do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          fi
 
       - name: Setup Gradle cache
         uses: actions/cache@v4
@@ -36,12 +67,13 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('DynamicIsland/**/*.gradle*', 'DynamicIsland/**/gradle-wrapper.properties') }}
+          key: ${{ runner.os }}-gradle-${{ steps.locate.outputs.project_dir }}-${{ hashFiles('**/gradle-wrapper.properties', '**/*.gradle*', '**/*.kts') }}
           restore-keys: |
+            ${{ runner.os }}-gradle-${{ steps.locate.outputs.project_dir }}-
             ${{ runner.os }}-gradle-
 
       - name: Build Debug APK
-        working-directory: DynamicIsland
+        working-directory: ${{ steps.locate.outputs.project_dir }}
         run: |
           chmod +x ./gradlew
           ./gradlew assembleDebug --stacktrace
@@ -51,5 +83,5 @@ jobs:
         if: always()
         with:
           name: DynamicIsland-debug-apk
-          path: DynamicIsland/app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.locate.outputs.project_dir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: ignore
