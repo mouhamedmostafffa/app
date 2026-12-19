@@ -36,11 +36,12 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          key: ${{ runner.os }}-gradle-${{ hashFiles('DynamicIsland/**/*.gradle*', 'DynamicIsland/**/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
 
       - name: Build Debug APK
+        working-directory: DynamicIsland
         run: |
           chmod +x ./gradlew
           ./gradlew assembleDebug --stacktrace
@@ -50,5 +51,5 @@ jobs:
         if: always()
         with:
           name: DynamicIsland-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: DynamicIsland/app/build/outputs/apk/debug/*.apk
           if-no-files-found: ignore
