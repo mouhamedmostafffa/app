@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Dynamic Island</string>
+    <string name="accessibility_description">Displays the dynamic island overlay and the events enabled in your settings.</string>
+    <string name="notification_listener_label">Dynamic Island — Notifications &amp; media</string>
+</resources>
