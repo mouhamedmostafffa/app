@@ -157,6 +157,20 @@ class IslandMonitors(private val ctx: Context) {
         override fun onReceive(c: Context, i: Intent) {
             val s = Cfg.value
             when (i.action) {
+                "android.net.wifi.WIFI_AP_STATE_CHANGED" -> {
+                    val state = i.getIntExtra("wifi_state", i.getIntExtra("wifi_ap_state", -1))
+                    if (state in 10..14) {
+                        val enabled = state == 12 || state == 13
+                        val previous = IslandBus.hotspotOn.value
+                        IslandBus.hotspotOn.value = enabled
+                        if (previous != null && previous != enabled) {
+                            IslandBus.postTransient(
+                                TransientData("hotspot", "AP", if (s.language == "en") { if (enabled) "Hotspot on" else "Hotspot off" } else { if (enabled) "نقطة الاتصال تعمل" else "نقطة الاتصال متوقفة" }),
+                                2600
+                            )
+                        }
+                    }
+                }
                 Intent.ACTION_POWER_CONNECTED -> if (s.modCharge) {
                     scope.launch {
                         delay(1500)
@@ -213,6 +227,13 @@ class IslandMonitors(private val ctx: Context) {
     }
 
     private fun registerReceivers() {
+        // Some Android builds expose the current AP state through the global setting;
+        // live changes are then tracked through the system AP-state broadcast.
+        try {
+            val initial = Settings.Global.getInt(ctx.contentResolver, "wifi_ap_state", -1)
+            if (initial in 10..14) IslandBus.hotspotOn.value = initial == 12 || initial == 13
+        } catch (_: Exception) {
+        }
         val f = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
@@ -221,6 +242,7 @@ class IslandMonitors(private val ctx: Context) {
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
         }
         try {
             ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED)
@@ -232,7 +254,7 @@ class IslandMonitors(private val ctx: Context) {
     // ---------------- مستوى صوت الوسائط ----------------
 
     private fun publishMusicVolume() {
-        if (!Cfg.value.modVolumeHud) return
+        if (!Cfg.value.modVolumeHud || !Cfg.value.replaceSystemVolumeUi) return
         try {
             val audio = ctx.getSystemService(AudioManager::class.java)
             val level = audio.getStreamVolume(AudioManager.STREAM_MUSIC)

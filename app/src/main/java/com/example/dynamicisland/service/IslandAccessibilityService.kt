@@ -17,6 +17,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -28,6 +31,8 @@ class IslandAccessibilityService : AccessibilityService() {
     private var serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var monitors: IslandMonitors? = null
         private set
+    private var heldVolumeKey: Int? = null
+    private var volumeRepeatJob: Job? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -83,33 +88,56 @@ class IslandAccessibilityService : AccessibilityService() {
      * user explicitly enables the replacement toggle; all other keys pass through.
      */
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        val keyCode = event.keyCode
+        val isVolumeKey = keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+        if (!isVolumeKey) return false
+
+        // Always consume the matching key-up once we consumed its key-down, even if
+        // settings changed while the key was held. This keeps the key stream balanced.
+        if (event.action == KeyEvent.ACTION_UP && heldVolumeKey == keyCode) {
+            heldVolumeKey = null
+            volumeRepeatJob?.cancel()
+            volumeRepeatJob = null
+            return true
+        }
+
         val cfg = Cfg.value
         if (!cfg.modVolumeHud || !cfg.replaceSystemVolumeUi) return false
-        if (event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        if (event.action != KeyEvent.ACTION_DOWN) return false
 
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            try {
-                val audio = getSystemService(AudioManager::class.java)
-                val direction = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                    AudioManager.ADJUST_RAISE
-                } else {
-                    AudioManager.ADJUST_LOWER
+        // Start with one immediate step, then keep repeating while the physical key
+        // stays down. Framework repeat events are ignored to avoid double stepping.
+        if (event.repeatCount == 0 && heldVolumeKey != keyCode) {
+            volumeRepeatJob?.cancel()
+            heldVolumeKey = keyCode
+            val direction = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+            adjustVolume(direction)
+            volumeRepeatJob = serviceScope.launch {
+                delay(360L)
+                while (isActive && heldVolumeKey == keyCode) {
+                    adjustVolume(direction)
+                    delay(105L)
                 }
-                val stream = when {
-                    audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION -> AudioManager.STREAM_VOICE_CALL
-                    audio.isMusicActive -> AudioManager.STREAM_MUSIC
-                    else -> AudioManager.STREAM_RING
-                }
-                audio.adjustStreamVolume(stream, direction, 0)
-                val max = audio.getStreamMaxVolume(stream).coerceAtLeast(1)
-                val level = audio.getStreamVolume(stream)
-                IslandBus.postVolume(VolumeData(stream, level, max, android.os.SystemClock.elapsedRealtime()))
-            } catch (_: Exception) {
-                // Fail open: do not trap the hardware key if adjustment fails.
-                return false
             }
         }
         return true
+    }
+
+    private fun adjustVolume(direction: Int) {
+        try {
+            val audio = getSystemService(AudioManager::class.java)
+            val stream = when {
+                audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION -> AudioManager.STREAM_VOICE_CALL
+                audio.isMusicActive -> AudioManager.STREAM_MUSIC
+                else -> AudioManager.STREAM_RING
+            }
+            audio.adjustStreamVolume(stream, direction, 0)
+            val max = audio.getStreamMaxVolume(stream).coerceAtLeast(1)
+            val level = audio.getStreamVolume(stream)
+            IslandBus.postVolume(VolumeData(stream, level, max, android.os.SystemClock.elapsedRealtime()))
+        } catch (_: Exception) {
+            // Do not crash the accessibility service if the audio route disappears.
+        }
     }
 
     fun refreshMonitors() {
@@ -117,6 +145,9 @@ class IslandAccessibilityService : AccessibilityService() {
     }
 
     private fun teardown() {
+        heldVolumeKey = null
+        volumeRepeatJob?.cancel()
+        volumeRepeatJob = null
         serviceScope.cancel()
         controller?.hide()
         controller = null

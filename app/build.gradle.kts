@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.dynamicisland"
         minSdk = 33
         targetSdk = 34
-        versionCode = 6
-        versionName = "2.0"
+        versionCode = 8
+        versionName = "2.1.1"
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {

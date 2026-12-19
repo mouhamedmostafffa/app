@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,11 +39,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +70,112 @@ import com.example.dynamicisland.data.Cfg
 
 private val Grey = Color(0xFFAAAAAA)
 
+@Composable
+private fun PrivacyGlyph(camera: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(20.dp)) {
+        val sw = 1.8.dp.toPx()
+        if (camera) {
+            drawRoundRect(
+                tint,
+                topLeft = Offset(size.width * 0.10f, size.height * 0.27f),
+                size = Size(size.width * 0.80f, size.height * 0.58f),
+                cornerRadius = CornerRadius(size.width * 0.12f),
+                style = Stroke(sw)
+            )
+            val lens = Path().apply {
+                moveTo(size.width * 0.27f, size.height * 0.27f)
+                lineTo(size.width * 0.39f, size.height * 0.13f)
+                lineTo(size.width * 0.62f, size.height * 0.13f)
+                lineTo(size.width * 0.72f, size.height * 0.27f)
+            }
+            drawPath(lens, tint, style = Stroke(sw, cap = StrokeCap.Round))
+            drawCircle(tint, radius = size.minDimension * 0.13f, center = Offset(size.width * 0.51f, size.height * 0.56f), style = Stroke(sw))
+        } else {
+            drawRoundRect(
+                tint,
+                topLeft = Offset(size.width * 0.37f, size.height * 0.08f),
+                size = Size(size.width * 0.26f, size.height * 0.54f),
+                cornerRadius = CornerRadius(size.width * 0.16f),
+                style = Stroke(sw)
+            )
+            drawArc(
+                tint, 0f, 180f, false,
+                topLeft = Offset(size.width * 0.20f, size.height * 0.28f),
+                size = Size(size.width * 0.60f, size.height * 0.53f),
+                style = Stroke(sw, cap = StrokeCap.Round)
+            )
+            drawLine(tint, Offset(size.width * 0.50f, size.height * 0.80f), Offset(size.width * 0.50f, size.height * 0.94f), sw, StrokeCap.Round)
+            drawLine(tint, Offset(size.width * 0.34f, size.height * 0.94f), Offset(size.width * 0.66f, size.height * 0.94f), sw, StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun PhoneGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(22.dp)) {
+        val p = Path().apply {
+            moveTo(size.width * 0.24f, size.height * 0.13f)
+            cubicTo(size.width * 0.15f, size.height * 0.18f, size.width * 0.18f, size.height * 0.40f, size.width * 0.38f, size.height * 0.61f)
+            cubicTo(size.width * 0.58f, size.height * 0.82f, size.width * 0.80f, size.height * 0.85f, size.width * 0.87f, size.height * 0.74f)
+            lineTo(size.width * 0.73f, size.height * 0.57f)
+            lineTo(size.width * 0.57f, size.height * 0.65f)
+            cubicTo(size.width * 0.47f, size.height * 0.60f, size.width * 0.39f, size.height * 0.52f, size.width * 0.34f, size.height * 0.42f)
+            lineTo(size.width * 0.42f, size.height * 0.27f)
+            close()
+        }
+        drawPath(p, tint)
+    }
+}
+
+@Composable
+private fun PhoneActionButton(answer: Boolean, onClick: () -> Unit) {
+    val fill = if (answer) Color(0xFF25D366) else Color(0xFFFF3B45)
+    Box(
+        Modifier.size(43.dp).clip(CircleShape).background(fill).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { PhoneGlyph(Color.White, Modifier.rotate(if (answer) 0f else 135f)) }
+}
+
+@Composable
+private fun HotspotGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(20.dp)) {
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+        val center = Offset(size.width * 0.5f, size.height * 0.78f)
+        drawArc(tint, 220f, 100f, false, Offset(size.width * .10f, size.height * .18f), Size(size.width * .80f, size.height * .72f), style = stroke)
+        drawArc(tint, 225f, 90f, false, Offset(size.width * .27f, size.height * .38f), Size(size.width * .46f, size.height * .48f), style = stroke)
+        drawCircle(tint, radius = 1.8.dp.toPx(), center = center)
+    }
+}
+
+@Composable
+private fun TimerActionButton(kind: Int, onClick: () -> Unit) {
+    Box(
+        Modifier.size(30.dp).clip(CircleShape)
+            .background(if (kind == 2) Color(0xFF28282E) else Color(0xFFFFB547).copy(alpha = 0.18f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(13.dp)) {
+            val c = if (kind == 2) Color.White.copy(alpha = 0.86f) else Color(0xFFFFB547)
+            val sw = 1.8.dp.toPx()
+            when (kind) {
+                0 -> {
+                    drawRoundRect(c, Offset(size.width * .18f, size.height * .12f), Size(size.width * .18f, size.height * .76f), cornerRadius = CornerRadius(1.dp.toPx()))
+                    drawRoundRect(c, Offset(size.width * .64f, size.height * .12f), Size(size.width * .18f, size.height * .76f), cornerRadius = CornerRadius(1.dp.toPx()))
+                }
+                1 -> {
+                    val path = Path().apply { moveTo(size.width * .27f, size.height * .12f); lineTo(size.width * .84f, size.height * .5f); lineTo(size.width * .27f, size.height * .88f); close() }
+                    drawPath(path, c)
+                }
+                else -> {
+                    drawLine(c, Offset(size.width * .2f, size.height * .2f), Offset(size.width * .8f, size.height * .8f), sw, StrokeCap.Round)
+                    drawLine(c, Offset(size.width * .8f, size.height * .2f), Offset(size.width * .2f, size.height * .8f), sw, StrokeCap.Round)
+                }
+            }
+        }
+    }
+}
+
 // =============== الحجم المصغّر ===============
 
 @Composable
@@ -75,6 +190,7 @@ internal fun CompactView(id: String, mini: Boolean, s: IslandSettings) {
         "rec" -> RecCompact(mini)
         "media" -> MediaCompact(mini)
         "volume" -> VolumeCompact(mini)
+        "hotspot" -> HotspotCompact(mini)
     }
 }
 
@@ -116,15 +232,7 @@ private fun ActivityGlassSegment(id: String, s: IslandSettings, modifier: Modifi
         modifier
             .fillMaxHeight()
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.105f),
-                        Color.White.copy(alpha = 0.045f),
-                        tint.copy(alpha = 0.095f)
-                    )
-                )
-            )
+            .background(Color(0xFF17171B).copy(alpha = 0.96f))
             .border(0.8.dp, tint.copy(alpha = 0.38f), shape)
     ) {
         // Keep the existing activity-specific renderer so timers, calls and media
@@ -143,15 +251,7 @@ internal fun SecondaryActivityPill(id: String, s: IslandSettings, overflowCount:
             .fillMaxWidth()
             .height(34.dp)
             .clip(shape)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.105f),
-                        Color.White.copy(alpha = 0.045f),
-                        tint.copy(alpha = 0.10f)
-                    )
-                )
-            )
+            .background(Color(0xFF17171B).copy(alpha = 0.96f))
             .border(0.8.dp, tint.copy(alpha = 0.42f), shape),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -202,7 +302,9 @@ private fun CRow(activityId: String, content: @Composable RowScope.() -> Unit) {
         Modifier.fillMaxSize().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        when (settings.iconStyle) {
+        if (activityId == "privacy" || activityId == "hotspot") {
+            Spacer(Modifier.width(4.dp))
+        } else when (settings.iconStyle) {
             1 -> Box(
                 Modifier.size(18.dp).clip(CircleShape).background(tint.copy(alpha = 0.92f)),
                 contentAlignment = Alignment.Center
@@ -236,31 +338,77 @@ private fun CText(t: String, mini: Boolean, modifier: Modifier = Modifier) {
 
 @Composable
 private fun CallCompact(mini: Boolean) {
+    val ctx = LocalContext.current
     val st by IslandBus.callState.collectAsState()
     val info by IslandBus.callInfo.collectAsState()
     val start by IslandBus.callStart.collectAsState()
+    val locked by IslandBus.keyguardLocked.collectAsState()
     val now by rememberNow()
-    val label = if (st == TelephonyManager.CALL_STATE_RINGING) (info?.name?.ifBlank { null } ?: tr("مكالمة واردة", "Incoming call"))
-    else if (start > 0) fmt(now - start) else tr("مكالمة", "Call")
-    CRow("call") {
-        Text(tr("اتصال", "CALL"), color = Color(0xFF75D6A1), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(7.dp))
-        CText(label, mini, Modifier.weight(1f))
-        Text("●", color = Color(0xFF34C759), fontSize = 10.sp)
+    val ringing = st == TelephonyManager.CALL_STATE_RINGING
+
+    // Keep caller avatar on the left and call actions on the right, like the
+    // supplied iPhone reference, even when the rest of the app is Arabic/RTL.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        if (ringing && !mini) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                if (!locked && info?.icon != null) Thumb(info.icon, 42.dp, 50.dp)
+                else Box(Modifier.size(38.dp).clip(CircleShape).background(Color.White.copy(alpha = .10f)), contentAlignment = Alignment.Center) { PhoneGlyph(Color.White) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Phone", color = Grey, fontSize = 10.sp, maxLines = 1)
+                    Text(
+                        if (locked) tr("مكالمة واردة", "Incoming call") else info?.name?.ifBlank { null } ?: tr("مكالمة واردة", "Incoming call"),
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                PhoneActionButton(answer = false) { endCall(ctx, info) }
+                PhoneActionButton(answer = true) { answerCall(ctx, info) }
+            }
+        } else {
+            val label = if (ringing) tr("مكالمة واردة", "Incoming call")
+            else if (start > 0) fmt(now - start) else tr("مكالمة", "Call")
+            CRow("call") {
+                PhoneGlyph(Color(0xFF34C759), Modifier.size(18.dp))
+                Spacer(Modifier.width(7.dp))
+                CText(label, mini, Modifier.weight(1f))
+            }
+        }
     }
 }
-
 
 @Composable
 private fun TimerCompact(mini: Boolean) {
     val t by TimerEngine.state.collectAsState()
     val now by rememberNow(500)
     val e = TimerEngine.elapsedAt(t, now)
-    val shown = if (t.kind == TimerKind.STOPWATCH) e else t.totalMs - e
-    CRow("timer") {
-        Text(tr("مؤقت", "TIMER"), color = Color(0xFFC8A2F4), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(6.dp))
-        CText(if (t.status == TimerStatus.DONE) tr("انتهى", "Done") else fmt(shown), mini, Modifier.weight(1f))
+    val shown = if (t.kind == TimerKind.STOPWATCH) e else (t.totalMs - e).coerceAtLeast(0)
+    if (mini) {
+        CRow("timer") {
+            Text("T", color = Color(0xFFFFB547), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(6.dp))
+            CText(fmt(shown), true, Modifier.weight(1f))
+        }
+    } else {
+        val running = t.status == TimerStatus.RUNNING
+        Row(
+            Modifier.fillMaxSize().padding(3.dp).clip(CircleShape)
+                .background(Color(0xFF0B0B0D))
+                .border(1.25.dp, Color(0xFFFFB547).copy(alpha = .90f), CircleShape)
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TimerActionButton(if (running) 0 else 1) { if (running) TimerEngine.pause() else TimerEngine.start() }
+            TimerActionButton(2) { TimerEngine.reset() }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text(if (t.kind == TimerKind.STOPWATCH) tr("Stopwatch", "Stopwatch") else tr("مؤقت", "Timer"), color = Color(0xFFFFC36B), fontSize = 8.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(fmt(shown), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+        }
     }
 }
 
@@ -323,10 +471,9 @@ private fun PrivacyCompact(mini: Boolean) {
     val p by IslandBus.privacy.collectAsState()
     p?.let {
         CRow("privacy") {
-            if (it.cam) Text("CAM", color = Color(0xFF70D7A3), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-            if (it.mic) Text("MIC", color = Color(0xFFFFB36E), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(6.dp))
-            CText(if (it.cam && it.mic) tr("كاميرا + مايك", "Camera + mic") else if (it.cam) tr("الكاميرا", "Camera") else tr("المايك", "Microphone"), mini, Modifier.weight(1f))
+            if (it.cam) PrivacyGlyph(camera = true, tint = Color(0xFF70D7A3))
+            if (it.cam && it.mic) Spacer(Modifier.width(5.dp))
+            if (it.mic) PrivacyGlyph(camera = false, tint = Color(0xFFFFB36E))
         }
     }
 }
@@ -335,11 +482,55 @@ private fun PrivacyCompact(mini: Boolean) {
 private fun RecCompact(mini: Boolean) {
     val r by IslandBus.rec.collectAsState()
     val now by rememberNow()
-    r?.let {
-        CRow("rec") {
-            Text("●", color = Color(0xFFFF453A), fontSize = 11.sp)
-            Spacer(Modifier.width(6.dp))
-            CText(fmt(now - it.since), mini, Modifier.weight(1f))
+    r?.let { record ->
+        if (mini) {
+            CRow("rec") {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFFF453A)))
+                Spacer(Modifier.width(6.dp))
+                CText(fmt(now - record.since), true, Modifier.weight(1f))
+            }
+        } else {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 11.dp, vertical = 5.dp)
+                    .clip(CircleShape).background(Color(0xFF0B0B0D))
+                    .border(1.dp, Color(0xFFFF453A).copy(alpha = .76f), CircleShape)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF453A)))
+                Text(tr("تسجيل الشاشة", "Screen Recording"), color = Color.White, fontSize = 10.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(fmt(now - record.since), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Box(Modifier.size(27.dp).clip(CircleShape).background(Color(0xFF26262B)).clickable {
+                    runCatching { record.stop?.send() }
+                }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFFF453A)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HotspotCompact(mini: Boolean) {
+    CRow("hotspot") {
+        HotspotGlyph(Color.White, Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        CText(tr("نقطة اتصال", "Hotspot"), mini, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun HotspotExpanded() {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.Center) {
+        Text(tr("نقطة الاتصال الشخصية", "Personal Hotspot"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text(tr("إدارة نقطة الاتصال من إعدادات أندرويد", "Manage hotspot from Android settings"), fontSize = 12.sp, color = Grey)
+        Spacer(Modifier.height(14.dp))
+        Pill(tr("فتح إعدادات نقطة الاتصال", "Open hotspot settings")) {
+            runCatching { ctx.startActivity(Intent("android.settings.TETHER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
         }
     }
 }
@@ -442,6 +633,7 @@ internal fun ExpandedView(id: String, s: IslandSettings) {
             "rec" -> RecExpanded()
             "media" -> MediaExpanded(s)
             "volume" -> VolumeExpanded()
+            "hotspot" -> HotspotExpanded()
         }
     }
 }
@@ -486,29 +678,29 @@ private fun CallExpanded() {
     val st by IslandBus.callState.collectAsState()
     val info by IslandBus.callInfo.collectAsState()
     val start by IslandBus.callStart.collectAsState()
+    val locked by IslandBus.keyguardLocked.collectAsState()
     val now by rememberNow()
     val ringing = st == TelephonyManager.CALL_STATE_RINGING
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("CALL", color = Color(0xFF75D6A1), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(12.dp))
-            Column {
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 17.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!locked && info?.icon != null) Thumb(info.icon, 52.dp, 50.dp)
+            else Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = .10f)), contentAlignment = Alignment.Center) { PhoneGlyph(Color.White) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Phone", color = Grey, fontSize = 11.sp)
                 Text(
-                    info?.name?.ifBlank { null } ?: tr("مكالمة", "Call"), fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                    if (locked) tr("مكالمة", "Call") else info?.name?.ifBlank { null } ?: tr("مكالمة", "Call"),
+                    fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    if (ringing) tr("مكالمة واردة...", "Incoming call...") else if (start > 0) fmt(now - start) else tr("جارية", "In progress"),
-                    fontSize = 13.sp, color = Grey
-                )
+                Text(if (ringing) tr("مكالمة واردة", "Incoming call") else if (start > 0) fmt(now - start) else tr("جارية", "In progress"), fontSize = 12.sp, color = Grey)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (ringing) {
-                BigBtn(tr("رفض", "Decline"), Color(0xFFFF3B30)) { endCall(ctx, info) }
-                BigBtn(tr("رد", "Answer"), Color(0xFF34C759)) { answerCall(ctx, info) }
+                PhoneActionButton(answer = false) { endCall(ctx, info) }
+                Spacer(Modifier.width(14.dp))
+                PhoneActionButton(answer = true) { answerCall(ctx, info) }
             } else {
-                BigBtn(tr("إنهاء", "End call"), Color(0xFFFF3B30)) { endCall(ctx, info) }
+                PhoneActionButton(answer = false) { endCall(ctx, info) }
             }
         }
     }
@@ -624,16 +816,12 @@ private fun PrayerExpanded() {
 private fun PrivacyExpanded() {
     val p by IslandBus.privacy.collectAsState()
     p?.let {
-        Row(Modifier.fillMaxSize().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (it.cam) "CAM" else "MIC", color = Color(0xFFD5C1FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(
-                    if (it.cam && it.mic) tr("الكاميرا والمايك شغالين", "Camera and microphone active") else if (it.cam) tr("الكاميرا شغالة", "Camera active") else tr("المايك شغال", "Microphone active"),
-                    fontSize = 17.sp, fontWeight = FontWeight.Bold
-                )
-                Text(tr("غالبًا بواسطة: ${it.app}", "Likely used by: ${it.app}"), fontSize = 13.sp, color = Grey, maxLines = 1)
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.Center) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                if (it.cam) PrivacyGlyph(camera = true, tint = Color(0xFF70D7A3), modifier = Modifier.size(28.dp))
+                if (it.mic) PrivacyGlyph(camera = false, tint = Color(0xFFFFB36E), modifier = Modifier.size(28.dp))
             }
+
         }
     }
 }
@@ -642,22 +830,22 @@ private fun PrivacyExpanded() {
 private fun RecExpanded() {
     val r by IslandBus.rec.collectAsState()
     val now by rememberNow()
-    r?.let {
-        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("●", color = Color(0xFFFF453A), fontSize = 24.sp)
-                Spacer(Modifier.width(12.dp))
+    r?.let { record ->
+        Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(0xFFFF453A)))
                 Column {
-                    Text(tr("تسجيل الشاشة", "Screen recording"), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text(fmt(now - it.since), fontSize = 15.sp, color = Grey)
+                    Text(tr("تسجيل الشاشة", "Screen Recording"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(fmt(now - record.since), fontSize = 25.sp, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                BigBtn(tr("إيقاف التسجيل", "Stop recording"), Color(0xFFFF3B30)) {
-                    try {
-                        it.stop?.send()
-                    } catch (_: Exception) {
-                    }
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFFF453A)).clickable {
+                        runCatching { record.stop?.send() }
+                    }, contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.size(15.dp).clip(RoundedCornerShape(3.dp)).background(Color.White))
                 }
             }
         }
@@ -736,11 +924,11 @@ internal fun TimerPanel(s: IslandSettings, big: Boolean) {
         if (countdown) {
             val f = if (t.totalMs > 0) (e.toFloat() / t.totalMs).coerceIn(0f, 1f) else 0f
             Box(Modifier.fillMaxWidth(0.8f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x40FFFFFF))) {
-                Box(Modifier.fillMaxWidth(f).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(Color(s.accent)))
+                Box(Modifier.fillMaxWidth(f).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(Color(0xFFFFB547)))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(if (running) tr("إيقاف مؤقت", "Pause") else tr("ابدأ", "Start"), Color(s.accent), Color.White) {
+            Pill(if (running) tr("إيقاف مؤقت", "Pause") else tr("ابدأ", "Start"), Color(0xFFFFB547), Color(0xFF171717)) {
                 if (running) TimerEngine.pause() else TimerEngine.start()
             }
             Pill(tr("إعادة", "Reset")) { TimerEngine.reset() }

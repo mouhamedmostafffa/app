@@ -94,10 +94,14 @@ class IslandNotificationListener : NotificationListenerService() {
         }
         if (isCall(sbn)) {
             val name = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val callerIcon = runCatching {
+                n.getLargeIcon()?.loadDrawable(this)?.toBitmap(112, 112)
+            }.getOrNull()
             IslandBus.callInfo.value = CallInfo(
                 sbn.key, name,
                 findAction(n, listOf("answer", "accept", "رد", "قبول")),
-                findAction(n, listOf("decline", "reject", "رفض", "dismiss"))
+                findAction(n, listOf("decline", "reject", "رفض", "dismiss")),
+                callerIcon
             )
             return true
         }

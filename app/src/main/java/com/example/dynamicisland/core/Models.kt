@@ -27,7 +27,13 @@ data class MediaData(
     val duration: Long,
 )
 
-data class CallInfo(val key: String, val name: String, val answer: PendingIntent?, val decline: PendingIntent?)
+data class CallInfo(
+    val key: String,
+    val name: String,
+    val answer: PendingIntent?,
+    val decline: PendingIntent?,
+    val icon: Bitmap? = null,
+)
 data class PrivacyData(val cam: Boolean, val mic: Boolean, val app: String)
 data class RecData(val key: String, val since: Long, val stop: PendingIntent?, val open: PendingIntent?)
 data class TransientData(val id: String, val marker: String, val title: String, val sub: String = "")

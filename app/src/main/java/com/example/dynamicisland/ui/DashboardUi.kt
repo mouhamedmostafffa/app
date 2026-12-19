@@ -354,6 +354,7 @@ private fun QuickControlsPanel() {
     val ctx = LocalContext.current
     val cameraManager = remember(ctx) { ctx.getSystemService(CameraManager::class.java) }
     val notificationManager = remember(ctx) { ctx.getSystemService(NotificationManager::class.java) }
+    val hotspotState by IslandBus.hotspotOn.collectAsState()
     var torchOn by remember { mutableStateOf(false) }
     var dndOn by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
@@ -433,6 +434,19 @@ private fun QuickControlsPanel() {
                 active = dndOn, modifier = Modifier.weight(1f), onClick = { toggleDnd() }
             )
         }
+        ControlTile(
+            title = tr("نقطة الاتصال", "Hotspot"),
+            subtitle = when (hotspotState) { true -> tr("تعمل", "On"); false -> tr("متوقفة", "Off"); null -> tr("إدارة الإعدادات", "Open settings") },
+            active = hotspotState == true,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val tether = Intent("android.settings.TETHER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try { ctx.startActivity(tether) } catch (_: Exception) {
+                    try { ctx.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    catch (_: Exception) { status = tr("تعذر فتح إعدادات نقطة الاتصال", "Could not open hotspot settings") }
+                }
+            }
+        )
         Text(tr("الشبكة الحالية: ${networkLabel(ctx)}", "Current network: ${networkLabel(ctx)}"), fontSize = 12.sp, color = Grey)
         if (status.isNotBlank()) Text(status, fontSize = 11.sp, color = Color(0xFFD9C5F0))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

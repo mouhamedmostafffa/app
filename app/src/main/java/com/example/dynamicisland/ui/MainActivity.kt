@@ -65,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -170,7 +169,7 @@ private fun MainScreen() {
     val ctx = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val cfg by Cfg.flow.collectAsState()
-    fun update(n: IslandSettings) = Cfg.save(ctx, n)
+    fun update(n: IslandSettings) = Cfg.save(ctx, n.copy(glassGradient = false, perActivityThemes = false))
 
     var tick by remember { mutableIntStateOf(0) }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -236,9 +235,7 @@ private fun MainScreen() {
     val permissionStates = remember(tick) { PERMS.map { Health.granted(ctx, it.permission) } }
 
     Column(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF111018), Ink, Ink))
-        ).statusBarsPadding().padding(horizontal = 16.dp)
+        Modifier.fillMaxSize().background(Ink).statusBarsPadding().padding(horizontal = 16.dp)
     ) {
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -398,7 +395,11 @@ private fun MainScreen() {
                         Spacer(Modifier.height(12.dp))
                         SettingTitle(tr("أسلوب الحركة", "ANIMATION STYLE"))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            listOf(tr("Fluid", "Fluid"), tr("سريع", "Snappy"), tr("هادئ", "Calm")).forEachIndexed { i, name ->
+                            listOf(
+                                tr("سلس", "Fluid"), tr("سريع", "Snappy"), tr("هادئ", "Calm"),
+                                tr("ارتدادي", "Bouncy"), tr("مرن", "Elastic"), tr("انسيابي", "Glide"),
+                                tr("نبضي", "Pop"), tr("ناعم", "Gentle")
+                            ).forEachIndexed { i, name ->
                                 ChoiceChip(name, cfg.animationPreset == i) { update(cfg.copy(animationPreset = i)) }
                             }
                         }
@@ -417,17 +418,7 @@ private fun MainScreen() {
                         SliderSetting(tr("الشفافية", "Opacity"), (cfg.opacity * 100).roundToInt(), 20..100, "%") { update(cfg.copy(opacity = it / 100f)) }
                         ThinDivider()
                         SettingTitle(tr("زجاج حي", "LIVE GLASS"))
-                        ToggleSetting(tr("تفعيل تأثير الزجاج", "Enable glass effect"), tr("شفافية وتدرج مع تمويه الخلفية المدعوم من النظام", "Translucency and gradient with system-supported background blur"), cfg.glassEnabled) { update(cfg.copy(glassEnabled = it)) }
-                        ToggleSetting(tr("تدرج لوني", "Gradient fill"), tr("مزج لون الخلفية مع لون التمييز", "Blend the surface and accent colors"), cfg.glassGradient) { update(cfg.copy(glassGradient = it)) }
-                        if (cfg.glassGradient) {
-                            SettingTitle(tr("نمط التدرج", "GRADIENT PRESET"))
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                listOf(tr("حسب اللون", "Accent"), tr("بنفسجي", "Violet"), tr("أزرق", "Blue"), tr("أخضر", "Emerald"), tr("ذهبي", "Amber")).forEachIndexed { i, name ->
-                                    ChoiceChip(name, cfg.gradientPreset == i) { update(cfg.copy(gradientPreset = i)) }
-                                }
-                            }
-                        }
-                        ToggleSetting(tr("ألوان حسب النشاط", "Per-activity colors"), tr("لون مختلف للموسيقى والمؤقت والمكالمات", "Distinct color accents for media, timer and calls"), cfg.perActivityThemes) { update(cfg.copy(perActivityThemes = it)) }
+                        ToggleSetting(tr("تفعيل تأثير الزجاج", "Enable glass effect"), tr("سطح داكن ثابت مع شفافية وتمويه خفيف", "Neutral dark surface with translucency and subtle system blur"), cfg.glassEnabled) { update(cfg.copy(glassEnabled = it, glassGradient = false, perActivityThemes = false)) }
                         SettingTitle(tr("نمط الأيقونات", "ICON STYLE"))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             listOf(tr("بسيط", "Minimal"), tr("ممتلئ", "Solid"), tr("اختصار", "Monogram")).forEachIndexed { i, name ->
@@ -484,8 +475,8 @@ private fun MainScreen() {
                         ToggleSetting(tr("ترجمة تلقائية", "Auto translate"), tr("ترجمة النص المنسوخ", "Translate copied text"), cfg.autoTranslate) { update(cfg.copy(autoTranslate = it)) }
                         ToggleSetting(tr("كلمات الأغاني", "Lyrics"), tr("عرض الكلمات عند توفرها", "Show lyrics when available"), cfg.modLyrics) { update(cfg.copy(modLyrics = it)) }
                         ToggleSetting(tr("موجات الصوت", "Audio visualizer"), tr("مؤشر متحرك أثناء التشغيل", "Animated playback indicator"), cfg.modVisualizer) { update(cfg.copy(modVisualizer = it)) }
-                        ToggleSetting(tr("مؤشر مستوى الصوت", "Volume HUD"), tr("يعرض مستوى الصوت داخل الجزيرة", "Shows the current volume inside the island"), cfg.modVolumeHud) { update(cfg.copy(modVolumeHud = it)) }
-                        ToggleSetting(tr("استبدال لوحة صوت النظام", "Replace system volume panel"), tr("يلتقط أزرار الصوت عبر خدمة الوصول. قد لا يعمل إذا كانت خدمة أخرى تستخدم تصفية المفاتيح.", "Filters hardware volume keys through Accessibility. May be unavailable when another service owns key filtering."), cfg.replaceSystemVolumeUi) { update(cfg.copy(replaceSystemVolumeUi = it)) }
+                        ToggleSetting(tr("مؤشر مستوى الصوت", "Volume HUD"), tr("يعرض مستوى الصوت كلوحة جانبية مستقلة خارج الجزيرة", "Shows an independent side volume panel outside the island"), cfg.modVolumeHud) { update(cfg.copy(modVolumeHud = it)) }
+                        ToggleSetting(tr("استبدال لوحة صوت النظام", "Replace system volume panel"), tr("اضغط مطولاً لرفع أو خفض الصوت باستمرار. يتطلب تفعيل مؤشر مستوى الصوت وخدمة الوصول.", "Hold a volume key to keep changing the level. Requires Volume HUD and Accessibility key filtering."), cfg.replaceSystemVolumeUi) { update(cfg.copy(replaceSystemVolumeUi = it)) }
                     }
                     Panel {
                         SettingTitle(tr("فلترة الإشعارات", "NOTIFICATION FILTER"))
@@ -650,7 +641,7 @@ private fun AppearanceLivePreview(s: IslandSettings) {
         Box(
             Modifier.fillMaxWidth().height(106.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF25232D), Color(0xFF101015))))
+                .background(PanelRaised)
                 .border(1.dp, Edge, RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -659,21 +650,7 @@ private fun AppearanceLivePreview(s: IslandSettings) {
                     .width(s.compactW.coerceIn(110, 330).dp)
                     .height(s.compactH.coerceIn(28, 68).dp)
                     .clip(RoundedCornerShape(s.cornerRadius.coerceIn(12, 40).dp))
-                    .background(
-                        if (s.glassGradient) Brush.linearGradient(
-                            listOf(
-                                Color(s.bgColor).copy(alpha = s.opacity),
-                                (when (s.gradientPreset) {
-                                    1 -> Color(0xFF9B6BFF)
-                                    2 -> Color(0xFF64A9FF)
-                                    3 -> Color(0xFF43D7A0)
-                                    4 -> Color(0xFFFFB45F)
-                                    else -> Color(s.accent)
-                                }).copy(alpha = 0.30f),
-                                Color(s.bgColor).copy(alpha = s.opacity)
-                            )
-                        ) else Brush.verticalGradient(listOf(Color(s.bgColor), Color(s.bgColor)))
-                    )
+                    .background(Color(s.bgColor).copy(alpha = s.opacity))
                     .border((0.5f + s.glassBorder / 100f).dp, Color(s.accent).copy(alpha = (s.glassBorder / 130f).coerceIn(0f, 0.85f)), RoundedCornerShape(s.cornerRadius.coerceIn(12, 40).dp)),
                 contentAlignment = Alignment.Center
             ) {
@@ -691,7 +668,7 @@ private fun AppearanceLivePreview(s: IslandSettings) {
 private fun AppMark() {
     Box(
         Modifier.size(43.dp).clip(RoundedCornerShape(14.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF3A2452), Color(0xFF14111C))))
+            .background(Color(0xFF1B1B22))
             .border(1.dp, Color(0x665C3F7B), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center
     ) {

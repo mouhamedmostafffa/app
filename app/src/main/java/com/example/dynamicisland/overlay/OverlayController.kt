@@ -1,6 +1,7 @@
 package com.example.dynamicisland.overlay
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.PixelFormat
@@ -18,6 +19,7 @@ import com.example.dynamicisland.core.IslandBus
 import com.example.dynamicisland.data.Cfg
 import com.example.dynamicisland.data.IslandSettings
 import com.example.dynamicisland.ui.IslandRoot
+import com.example.dynamicisland.ui.VolumeHud
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,7 +35,10 @@ class OverlayController(private val service: AccessibilityService) {
     private val owner = OverlayLifecycleOwner()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var root: FrameLayout? = null
+    private var volumeHudRoot: FrameLayout? = null
     private var sawStatusBar = false
+
+    private fun dp(value: Int): Int = (value * service.resources.displayMetrics.density).toInt()
 
     private val lp = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -49,6 +54,20 @@ class OverlayController(private val service: AccessibilityService) {
     ).apply {
         gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    }
+
+    private val volumeLp = WindowManager.LayoutParams(
+        dp(48), dp(174),
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.LEFT or Gravity.CENTER_VERTICAL
+        x = dp(7)
     }
 
     fun show() {
@@ -85,6 +104,26 @@ class OverlayController(private val service: AccessibilityService) {
         } catch (_: Exception) {
             return
         }
+
+        val volumeCompose = ComposeView(service).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { VolumeHud() }
+        }
+        val volumeFrame = FrameLayout(service).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            addView(volumeCompose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        try {
+            wm.addView(volumeFrame, volumeLp)
+            volumeHudRoot = volumeFrame
+        } catch (_: Exception) {
+            volumeHudRoot = null
+        }
         scope.launch { Cfg.flow.collect { applyPosition(it, root) } }
         scope.launch { hideWatcher() }
     }
@@ -114,7 +153,9 @@ class OverlayController(private val service: AccessibilityService) {
 
     /** إخفاء تلقائي: فول سكرين / أفقي / قواعد التطبيقات. */
     private suspend fun hideWatcher() {
+        val keyguard = service.getSystemService(KeyguardManager::class.java)
         while (scope.isActive) {
+            IslandBus.keyguardLocked.value = runCatching { keyguard.isKeyguardLocked }.getOrDefault(false)
             val s = Cfg.value
             val v = root
             var hide = false
@@ -153,6 +194,10 @@ class OverlayController(private val service: AccessibilityService) {
             }
         }
         root = null
+        volumeHudRoot?.let {
+            try { wm.removeView(it) } catch (_: Exception) {}
+        }
+        volumeHudRoot = null
         owner.destroy()
     }
 }

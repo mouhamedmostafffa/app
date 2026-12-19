@@ -5,7 +5,10 @@ import android.content.Intent
 import android.media.session.PlaybackState
 import android.telephony.TelephonyManager
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,20 +57,8 @@ import kotlin.math.abs
 internal enum class Mode { IDLE, COMPACT, EXPANDED, DASH }
 internal data class ActItem(val id: String, val prio: Int)
 
-internal fun activityAccent(id: String, s: IslandSettings): Color {
-    if (!s.perActivityThemes) return Color(s.accent)
-    return when (id) {
-        "call" -> Color(0xFF55D6A2)
-        "timer" -> Color(0xFFC6A0FF)
-        "notif" -> Color(0xFF79B9FF)
-        "media" -> Color(0xFFDD9CFF)
-        "volume" -> Color(0xFF9DB7FF)
-        "privacy" -> Color(0xFFFFB86B)
-        "rec" -> Color(0xFFFF6961)
-        "prayer" -> Color(0xFFD7C3FF)
-        else -> Color(s.accent)
-    }
-}
+internal fun activityAccent(id: String, s: IslandSettings): Color = Color(s.accent)
+
 
 @Composable
 fun IslandRoot() {
@@ -110,7 +100,8 @@ private fun IslandBody(s: IslandSettings) {
     val rec by IslandBus.rec.collectAsState()
     val trans by IslandBus.transient.collectAsState()
     val prayer by IslandBus.prayerSoon.collectAsState()
-    val volume by IslandBus.volume.collectAsState()
+    val hotspotOn by IslandBus.hotspotOn.collectAsState()
+    val keyguardLocked by IslandBus.keyguardLocked.collectAsState()
     val timer by TimerEngine.state.collectAsState()
     val expanded by IslandBus.expanded.collectAsState()
     val dash by IslandBus.dashboard.collectAsState()
@@ -119,9 +110,8 @@ private fun IslandBody(s: IslandSettings) {
     // الأولوية: مكالمة > تايمر بينتهي > إشعار > حدث > صلاة > خصوصية > تسجيل شاشة > تايمر شغال > ميديا
     val acts = buildList<ActItem> {
         if (callState != TelephonyManager.CALL_STATE_IDLE && s.modCall) add(ActItem("call", 1000))
-        if (volume != null && s.modVolumeHud) add(ActItem("volume", 92))
         if (timer.status == TimerStatus.DONE && s.modTimer) add(ActItem("timer", 95))
-        if (notif != null && s.modNotif) add(ActItem("notif", 90))
+        if (notif != null && s.modNotif && !keyguardLocked) add(ActItem("notif", 90))
         if (trans != null) add(ActItem("transient", 85))
         if (prayer != null) add(ActItem("prayer", 80))
         if (priv != null && s.modPrivacy) add(ActItem("privacy", 70))
@@ -130,6 +120,7 @@ private fun IslandBody(s: IslandSettings) {
             add(ActItem("timer", 60))
         }
         if (media != null && s.modMedia) add(ActItem("media", 50))
+        if (hotspotOn == true) add(ActItem("hotspot", 48))
     }.map { item ->
         val boostedId = when (s.priorityMode) {
             1 -> "media"
@@ -148,6 +139,13 @@ private fun IslandBody(s: IslandSettings) {
     LaunchedEffect(acts.isEmpty()) {
         if (acts.isEmpty()) IslandBus.expanded.value = false
     }
+    LaunchedEffect(keyguardLocked) {
+        if (keyguardLocked) {
+            // Keep live, non-sensitive activities on the lock screen; never expose the toolbox or notification previews.
+            IslandBus.dashboard.value = false
+            if (IslandBus.selected.value == "notif") IslandBus.selected.value = null
+        }
+    }
 
     val quickPeek by IslandBus.quickPeek.collectAsState()
     LaunchedEffect(expanded, dash, primary, s.autoCollapseSeconds, quickPeek) {
@@ -162,8 +160,9 @@ private fun IslandBody(s: IslandSettings) {
         }
     }
 
+    val dashVisible = dash && !keyguardLocked
     val mode = when {
-        dash -> Mode.DASH
+        dashVisible -> Mode.DASH
         acts.isEmpty() -> Mode.IDLE
         expanded -> Mode.EXPANDED
         else -> Mode.COMPACT
@@ -176,8 +175,13 @@ private fun IslandBody(s: IslandSettings) {
     val (tw, th) = when (mode) {
         Mode.IDLE -> minOf(if (s.shape == 2) s.idleH else s.idleW, safeScreenWidth) to s.idleH
         Mode.COMPACT -> {
-            val adaptiveCompact = if (split) (screenW * 0.68f).toInt() else (screenW * 0.54f).toInt()
-            val compactWidth = if (s.adaptiveWidth) maxOf(s.compactW, adaptiveCompact) else s.compactW
+            val adaptiveCompact = when {
+                split -> (screenW * 0.68f).toInt()
+                primary == "call" -> (screenW * 0.94f).toInt()
+                primary == "timer" || primary == "rec" -> (screenW * 0.76f).toInt()
+                else -> (screenW * 0.54f).toInt()
+            }
+            val compactWidth = if (s.adaptiveWidth || primary == "call") maxOf(s.compactW, adaptiveCompact) else s.compactW
             minOf(compactWidth, safeScreenWidth) to if (split) maxOf(s.compactH, 44) else s.compactH
         }
         Mode.EXPANDED -> {
@@ -190,34 +194,23 @@ private fun IslandBody(s: IslandSettings) {
         }
     }
 
-    val spec = when (s.animationPreset) {
-        1 -> spring<Dp>(dampingRatio = 0.48f, stiffness = Spring.StiffnessHigh)
-        2 -> spring<Dp>(dampingRatio = 0.92f, stiffness = Spring.StiffnessLow)
-        else -> spring<Dp>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+    val spec: AnimationSpec<Dp> = when (s.animationPreset) {
+        1 -> spring<Dp>(dampingRatio = 0.78f, stiffness = Spring.StiffnessHigh) // Snappy
+        2 -> spring<Dp>(dampingRatio = 1.0f, stiffness = Spring.StiffnessLow) // Calm
+        3 -> spring<Dp>(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium) // Bouncy
+        4 -> spring<Dp>(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow) // Elastic
+        5 -> androidx.compose.animation.core.tween<Dp>(260, easing = FastOutSlowInEasing) // Glide
+        6 -> androidx.compose.animation.core.tween<Dp>(155, easing = LinearOutSlowInEasing) // Pop
+        7 -> spring<Dp>(dampingRatio = 0.96f, stiffness = Spring.StiffnessLow) // Gentle
+        else -> spring<Dp>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow) // Fluid
     }
     val w by animateDpAsState(tw.dp, spec, label = "w")
     val h by animateDpAsState(th.dp, spec, label = "h")
 
     val shape = islandShape(s, h / 2)
     val bg = Color(s.bgColor).copy(alpha = s.opacity)
-    val accent = primary?.let { activityAccent(it, s) } ?: Color(s.accent)
-    val gradientAccent = when (s.gradientPreset) {
-        1 -> Color(0xFF9B6BFF)
-        2 -> Color(0xFF64A9FF)
-        3 -> Color(0xFF43D7A0)
-        4 -> Color(0xFFFFB45F)
-        else -> Color(s.accent)
-    }
-    val surfaceBrush = if (s.glassGradient) {
-        Brush.linearGradient(
-            listOf(
-                bg.copy(alpha = s.opacity),
-                gradientAccent.copy(alpha = if (s.glassEnabled) 0.34f else 0.14f),
-                bg.copy(alpha = s.opacity * 0.94f),
-                gradientAccent.copy(alpha = if (s.glassEnabled) 0.14f else 0.06f)
-            )
-        )
-    } else androidx.compose.ui.graphics.SolidColor(bg)
+    // Flat neutral glass surface: no accent gradient or per-activity colour wash.
+    val surfaceBrush = androidx.compose.ui.graphics.SolidColor(bg)
     val glowElevation = (s.glassGlow.coerceIn(0, 100) / 14f).dp
     val edgeAlpha = (s.glassBorder.coerceIn(0, 100) / 220f + s.glassGlow.coerceIn(0, 100) / 380f).coerceIn(0f, 0.85f)
 
@@ -281,13 +274,7 @@ private fun IslandBody(s: IslandSettings) {
             .background(surfaceBrush)
             .border(
                 (0.5f + s.glassBorder.coerceIn(0, 100) / 100f).dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = edgeAlpha * 0.52f),
-                        accent.copy(alpha = edgeAlpha),
-                        Color.White.copy(alpha = edgeAlpha * 0.34f)
-                    )
-                ),
+                Color.White.copy(alpha = (edgeAlpha * 0.72f).coerceIn(0.12f, 0.62f)),
                 shape
             )
             .then(gestures)
@@ -299,16 +286,20 @@ private fun IslandBody(s: IslandSettings) {
                 if (mode == Mode.DASH) null else secondary
             ),
             transitionSpec = {
-                val fadeInMs = if (s.animationPreset == 2) 300 else 190
-                val fadeOutMs = if (s.animationPreset == 2) 210 else 120
-                (fadeIn(tween(fadeInMs)) + scaleIn(
-                    initialScale = if (s.animationPreset == 1) 0.94f else 0.975f,
-                    animationSpec = when (s.animationPreset) {
-                        1 -> spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessHigh)
-                        2 -> spring(dampingRatio = 0.95f, stiffness = Spring.StiffnessLow)
-                        else -> spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-                    }
-                )) togetherWith fadeOut(tween(fadeOutMs))
+                val fadeInMs = when (s.animationPreset) { 2 -> 320; 1 -> 120; 3 -> 170; 4 -> 210; 5 -> 260; 6 -> 120; 7 -> 360; else -> 190 }
+                val fadeOutMs = when (s.animationPreset) { 2 -> 240; 1 -> 80; 3 -> 100; 4 -> 140; 5 -> 170; 6 -> 70; 7 -> 240; else -> 120 }
+                val initial = when (s.animationPreset) { 1 -> 0.985f; 3 -> 0.90f; 4 -> 0.86f; 6 -> 0.92f; 7 -> 0.98f; else -> 0.96f }
+                val enterSpring = when (s.animationPreset) {
+                    1 -> spring<Float>(dampingRatio = 0.86f, stiffness = Spring.StiffnessHigh)
+                    2 -> spring<Float>(dampingRatio = 1.0f, stiffness = Spring.StiffnessLow)
+                    3 -> spring<Float>(dampingRatio = 0.48f, stiffness = Spring.StiffnessMedium)
+                    4 -> spring<Float>(dampingRatio = 0.34f, stiffness = Spring.StiffnessMediumLow)
+                    5 -> spring<Float>(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium)
+                    6 -> spring<Float>(dampingRatio = 0.52f, stiffness = Spring.StiffnessHigh)
+                    7 -> spring<Float>(dampingRatio = 0.98f, stiffness = Spring.StiffnessLow)
+                    else -> spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                }
+                (fadeIn(tween(fadeInMs)) + scaleIn(initialScale = initial, animationSpec = enterSpring)) togetherWith fadeOut(tween(fadeOutMs))
             },
             label = "dynamic-island-content"
         ) { (shownMode, shownPrimary, shownSecondary) ->

@@ -95,14 +95,14 @@ data class IslandSettings(
     // سلوك التفاعل والأنيميشن
     var autoCollapseSeconds: Int = 0, // 0 = disabled
     var gestureThresholdDp: Int = 40,
-    var animationPreset: Int = 0, // 0 fluid, 1 snappy, 2 calm
+    var animationPreset: Int = 0, // 0 fluid, 1 snappy, 2 calm, 3 bouncy, 4 elastic, 5 glide, 6 pop, 7 gentle
     // Glass rendering and contextual behaviour
     var glassEnabled: Boolean = true,
     var glassBlur: Int = 22,
-    var glassGradient: Boolean = true,
+    var glassGradient: Boolean = false,
     var glassBorder: Int = 48,
     var glassGlow: Int = 24,
-    var perActivityThemes: Boolean = true,
+    var perActivityThemes: Boolean = false,
     var adaptiveWidth: Boolean = true,
     var priorityMode: Int = 0, // 0 smart, 1 media, 2 notifications, 3 timer
     var quickPeekEnabled: Boolean = true,

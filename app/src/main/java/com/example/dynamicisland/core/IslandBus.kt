@@ -27,6 +27,8 @@ object IslandBus {
     val steps = MutableStateFlow(0)
     val bands = MutableStateFlow<FloatArray?>(null)
     val volume = MutableStateFlow<VolumeData?>(null)
+    val hotspotOn = MutableStateFlow<Boolean?>(null)
+    val keyguardLocked = MutableStateFlow(false)
 
     val expanded = MutableStateFlow(false)
     val dashboard = MutableStateFlow(false)
@@ -75,7 +77,7 @@ object IslandBus {
         volumeJob?.cancel()
         volumeJob = scope.launch {
             delay(ms)
-            if (volume.value?.changedAt == v.changedAt && !expanded.value) volume.value = null
+            if (volume.value?.changedAt == v.changedAt) volume.value = null
         }
     }
 
